@@ -17,8 +17,15 @@ import java.time.format.DateTimeFormatter
 // ── Firebase project (mirrors jsMain FirebaseConfig — public values) ─────────
 internal const val FB_PROJECT_ID = "sellerscopeai"
 internal const val FB_API_KEY = "AIzaSyBhkfWWxLQas_ae6-A6CYoInsOyGfhyJoE"
-internal const val FS_BASE =
-    "https://firestore.googleapis.com/v1/projects/$FB_PROJECT_ID/databases/(default)/documents"
+/**
+ * Set to `host:port` to point the server at the Firestore emulator (or a local stand-in) instead of
+ * production — the standard Firebase variable. Never set it on Railway.
+ */
+internal val FIRESTORE_EMULATOR_HOST: String? = ServerEnv.value("FIRESTORE_EMULATOR_HOST")
+
+internal val FS_BASE: String =
+    if (FIRESTORE_EMULATOR_HOST != null) "http://$FIRESTORE_EMULATOR_HOST/v1/projects/$FB_PROJECT_ID/databases/(default)/documents"
+    else "https://firestore.googleapis.com/v1/projects/$FB_PROJECT_ID/databases/(default)/documents"
 
 /** Turkey is UTC+3 year-round (no DST since 2016). */
 internal val TURKEY_OFFSET: ZoneOffset = ZoneOffset.ofHours(3)

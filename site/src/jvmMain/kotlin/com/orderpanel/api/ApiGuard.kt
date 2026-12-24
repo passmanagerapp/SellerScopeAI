@@ -14,8 +14,10 @@ private val OPEN_ROUTES = setOf(
     "ping",
 )
 
-// Headless jobs: these check `?key=<CRON_SECRET>` themselves (phase 2 adds them).
-private val CRON_KEY_ROUTES = emptySet<String>()
+// Headless jobs: these check `?key=<CRON_SECRET>` themselves.
+private val CRON_KEY_ROUTES = setOf(
+    "cron-run",
+)
 
 /** Thrown by a handler when the signed-in user hasn't connected an integration it needs. */
 internal class IntegrationMissingException(val integration: String) : IllegalStateException("$integration is not connected")

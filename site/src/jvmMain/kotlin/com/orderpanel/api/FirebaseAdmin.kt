@@ -58,6 +58,7 @@ internal object FirebaseAdmin {
 
     /** An OAuth token for Firestore, or null when there is no usable account or Google refused it. */
     suspend fun firestoreAccessToken(): String? {
+        if (FIRESTORE_EMULATOR_HOST != null) return null // the emulator takes no token
         val acc = account ?: return null
         fresh()?.let { return it }
         return mutex.withLock {

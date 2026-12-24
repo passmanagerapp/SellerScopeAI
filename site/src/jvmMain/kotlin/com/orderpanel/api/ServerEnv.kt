@@ -31,6 +31,9 @@ internal object ServerEnv {
 
 @InitApi
 fun logMissingServerEnv(ctx: InitApiContext) {
+    listOf("FIRESTORE_EMULATOR_HOST", "SHIPENTEGRA_API_BASE").filter { ServerEnv.value(it) != null }.forEach {
+        System.err.println("[ServerEnv] WARNING: $it is set - test override, must never be set in production")
+    }
     val missing = ServerEnv.missingRequired()
     if (missing.isEmpty()) return
     System.err.println(

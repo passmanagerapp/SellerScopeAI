@@ -15,8 +15,10 @@ import java.util.concurrent.ConcurrentHashMap
  * it was minted with, so reconnecting with other credentials never reuses the old token.
  */
 internal object ShipEntegraAuth {
-    const val API_BASE = "https://publicapi.shipentegra.com/v1"
-    private const val TOKEN_URL = "$API_BASE/auth/token"
+    // SHIPENTEGRA_API_BASE overrides it for local testing against a stand-in (or ShipEntegra's sandbox,
+    // https://newfront.shipentegra.com/v1). Never set it on Railway.
+    val API_BASE: String = ServerEnv.value("SHIPENTEGRA_API_BASE")?.trimEnd('/') ?: "https://publicapi.shipentegra.com/v1"
+    private val TOKEN_URL = "$API_BASE/auth/token"
     private const val TOKEN_TTL_MS = 20L * 60L * 1000L
 
     class AuthException(val upstreamStatus: Int, message: String) : RuntimeException(message)
