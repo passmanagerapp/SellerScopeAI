@@ -94,6 +94,20 @@ only integration. Work is phased; see "Port status" below.
 - Local end-to-end runs: `FIRESTORE_EMULATOR_HOST=host:port` and `SHIPENTEGRA_API_BASE=http://…` point
   the server at stand-ins (the server logs a WARNING when either is set). Never set them on Railway.
 
+### Orders tab (phase 3) — `pages/admin/`
+
+Top to bottom: `AdminAutomationBoard.kt` (server schedule + last runs + per-user "run now"; twin of
+`CronScheduler.kt` — keep in sync), `AdminOrdersToday.kt` (labels due via the batch-day rule, open
+shipping reports), then the ledger `AdminOrdersLedger.kt` (month stepper, one-line P&L with the editable
+ads cell, stage pills, day-grouped table, print tools) with `AdminOrderDrawer.kt` beside it and
+`AdminOrderEditDialog.kt` for changes. `AdminLabelDialog.kt` buys labels (quotes every service, cheapest
+pre-selected incl. EU FedEx surcharges, never resends), `AdminShippingCalculatorDialog.kt`,
+`AdminRemoteArea.kt`, `AdminPrintExport.kt` (A4 slips + Code 128 barcodes). Shared bits:
+`AdminOrdersUi.kt` (palette `P`, stages, date helpers), `AdminOrderActions.kt` (price / tracking refresh,
+`ShopSettings` load/save), data layer `AdminData.kt`. GTIP, label content, IOSS numbers and per-SKU
+kg/desi are the seller's `ShopSettings`, never constants. `pages/Admin.kt` still hosts the page shell,
+CSV import, new-order form, charts and the other tabs.
+
 ### Data — Firestore (project `sellerscopeai`)
 
 - Every user's data lives under `users/{uid}/…` (`admin_orders`, `app_config/skus`,
@@ -134,7 +148,10 @@ HTTP/1.1 + explicit connect/request timeouts + one retry (never retry `POST /ord
 - [x] Phase 2 — ShipEntegra proxies (orders, detail, create order, label, price, tracking,
       calculate) and multi-tenant jobs + scheduler (sync, shipping sync, price update, shipping report).
       Customs-reply follow-up (Gmail + OpenAI) moved to phase 4 with the customs-risk panel it serves.
-- [ ] Phase 3 — split `Admin.kt`; Orders tab (automation board, Today, Ledger, drawer, label dialog).
+- [x] Phase 3 — data layer split out of `Admin.kt`; Orders tab (automation board, Today, ledger, drawer,
+      edit dialog, label dialog, shipping calculator, remote-area warning, print slips + barcodes);
+      signed-out `/admin` redirects to `/login`. Left out: AhrarWood's AI orders assistant and decorative
+      analog clock.
 - [ ] Phase 4 — Returns & replacements + manual shipment, Loss, Expenses, Damage claims, Customs risk + TSCA,
       customs-reply follow-up (per-user Gmail, `OPENAI_API_KEY`).
 - [ ] Phase 5 — Analytics (summary, shipping, country, colour), Settings / App Info, i18n audit.

@@ -213,7 +213,8 @@ internal fun openInLedger(state: OrdersLedgerState, orderId: String) {
 
 @Composable
 internal fun MonthStepper(months: List<String>, filterMonth: String, onMonthChange: (String) -> Unit) {
-    val list = (listOf("all") + months).distinct()
+    // The month in view is always offered, even before it has any orders (a new month, an empty account).
+    val list = listOf("all") + (months + filterMonth).filter { it != "all" }.distinct().sortedDescending()
     val index = list.indexOf(filterMonth)
     val older = list.getOrNull(index + 1)?.takeIf { it != "all" && index >= 1 }
     val newer = if (index > 1) list[index - 1] else null
