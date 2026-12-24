@@ -992,6 +992,19 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                     .sortedBy { orderDateSortKey(it.orderDate) }
                             },
                             onShippingCalc = { showShippingCalc = true },
+                            ordersState = orders,
+                            replacements = replacements,
+                            setTrackingDialog = { trackingData = it },
+                            setTrackingDialogName = { trackingName = it },
+                            setTrackingDialogError = { trackingError = it },
+                            onSaveCertifier = { c ->
+                                val next = shopSettings.copy(
+                                    tscaCompany = c.company, tscaAddress = c.address, tscaName = c.name,
+                                    tscaTitle = c.title, tscaPhone = c.phone, tscaEmail = c.email,
+                                )
+                                fsSaveShopSettings(next)
+                                shopSettings = next; activeShopSettings = next
+                            },
                             onSelectOrder = { o ->
                                 if (orderMonthKey(o.orderDate) != filterMonth.value) filterMonth.value = orderMonthKey(o.orderDate) ?: filterMonth.value
                                 openInLedger(ledgerState, o.id)
@@ -1350,6 +1363,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                             )
                         }
                         if (showShippingCalc) ShippingCalculatorDialog { showShippingCalc = false }
+                        TrackingResultModal(trackingName, trackingData, trackingError) { trackingData = null; trackingError = "" }
 
                         if (!isLoading.value && monthOrders.isNotEmpty()) {
                             DistributionChart(monthOrders, orders.value, monthlyAdSpend.value, filterMonth.value)

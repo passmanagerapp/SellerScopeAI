@@ -36,7 +36,7 @@ private data class Trigger(val hour: Int, val minute: Int, val days: Set<DayOfWe
 private val EVERY_DAY = DayOfWeek.entries.toSet()
 private val MON_SAT = EVERY_DAY - DayOfWeek.SUNDAY
 
-internal const val SCHEDULE_DESCRIPTION = "sync 08:00/12:00/18:00, ship-sync 16:00/22:00, price Mon-Sat 19:00 (TR)"
+internal const val SCHEDULE_DESCRIPTION = "sync 08:00/12:00/18:00, ship-sync 16:00/22:00, price Mon-Sat 19:00 (TR), customs replies every 10 min"
 
 private val TRIGGERS = listOf(
     Trigger(8, 0, EVERY_DAY, Job.SYNC),
@@ -48,6 +48,7 @@ private val TRIGGERS = listOf(
 )
 
 private const val WINDOW_MINUTES = 20L
+@Volatile private var lastCustomsPollMs = 0L
 private val lastRunDate = ConcurrentHashMap<String, LocalDate>()
 
 private fun log(msg: String) = System.err.println("[CronScheduler] $msg")
@@ -82,6 +83,12 @@ fun initCronScheduler(ctx: InitApiContext) {
                 }
             } catch (e: Throwable) {
                 log("tick failed: ${e.message}")
+            }
+            // Customs-reply follow-up: a cheap Firestore query per Gmail user; Gmail/OpenAI only for due rows.
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastCustomsPollMs >= CUSTOMS_POLL_MINUTES * 60_000L) {
+                lastCustomsPollMs = nowMs
+                try { runBlocking { runCustomsRepliesForAllUsers() } } catch (e: Throwable) { log("customs poll failed: ${e.message}") }
             }
             try { Thread.sleep(60_000L) } catch (e: InterruptedException) { return@Thread }
         }

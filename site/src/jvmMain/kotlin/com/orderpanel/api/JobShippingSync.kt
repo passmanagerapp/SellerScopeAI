@@ -65,11 +65,18 @@ internal suspend fun runShippingSync(uid: String): ShipSyncOutcome {
                     UserData.save(uid, UserData.ORDERS, row.doc.id, d)
                     backfilled++
                 }
-            } else if (data?.get("status").jStr()?.uppercase() == "DELIVERED") {
-                d["status"] = "Delivered"
-                d["deliveryDate"] = feedDate ?: today.toString()
-                UserData.save(uid, UserData.ORDERS, row.doc.id, d)
-                delivered++
+            } else {
+                // The last-mile UPS / FedEx waybill (the TSCA form wants FedEx's own number), once known.
+                val lastMile = upsFedexLastMile(data?.get("lastMileCarrier").jStr(), data?.get("lastMileTrackingNumber").jStr())
+                val newLastMile = lastMile != null && d.str("lastMileTrackingNumber") != lastMile.second
+                if (newLastMile) { d["lastMileCarrier"] = lastMile!!.first; d["lastMileTrackingNumber"] = lastMile.second }
+                val isDelivered = data?.get("status").jStr()?.uppercase() == "DELIVERED"
+                if (isDelivered) {
+                    d["status"] = "Delivered"
+                    d["deliveryDate"] = feedDate ?: today.toString()
+                    delivered++
+                }
+                if (isDelivered || newLastMile) UserData.save(uid, UserData.ORDERS, row.doc.id, d)
             }
         } catch (e: Exception) {
             errors += "$track: ${e.message}"
@@ -77,4 +84,20 @@ internal suspend fun runShippingSync(uid: String): ShipSyncOutcome {
         delay(PAUSE_MS)
     }
     return ShipSyncOutcome(rows.size, delivered, backfilled, errors)
+}
+
+private val UPS_1Z = Regex("^1Z[0-9A-Z]{16}$")
+private val UPS_NAME = Regex("(^|[^A-Z])UPS([^A-Z]|$)")
+
+/** ("UPS" | "FedEx", waybill) from the activities feed's last-mile fields; null for any other carrier. */
+internal fun upsFedexLastMile(carrier: String?, number: String?): Pair<String, String>? {
+    val n = number.orEmpty().filter { !it.isWhitespace() }.uppercase()
+    if (n.isEmpty()) return null
+    val c = carrier.orEmpty().uppercase()
+    val name = when {
+        "FEDEX" in c.replace(" ", "") -> "FedEx"
+        UPS_NAME.containsMatchIn(c) || UPS_1Z.matches(n) -> "UPS"
+        else -> return null
+    }
+    return name to n
 }

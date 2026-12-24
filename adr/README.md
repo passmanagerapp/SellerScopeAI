@@ -14,6 +14,7 @@ new ADR that supersedes the old one.
 | [0004](0004-kobweb-export-must-force-release-build-target.md) | `kobweb export` must force a RELEASE build target (FULLSTACK layout) | Accepted |
 | [0005](0005-multi-tenant-server-and-shipentegra-only.md) | Multi-tenant Kobweb server on Railway; ShipEntegra is the only integration | Accepted |
 | [0006](0006-order-dates-iso-with-legacy-read.md) | Order dates are stored as ISO; the legacy MM/DD/YY is still read | Accepted |
+| [0007](0007-tsca-form-drawn-per-seller-and-encrypted-followups.md) | TSCA form is drawn per seller; customs follow-ups keep personal data encrypted | Accepted |
 
 ## Adding one
 

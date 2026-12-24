@@ -12,6 +12,8 @@ import com.varabyte.kobweb.api.init.InitApiContext
  *  - CREDENTIALS_KEY          — server key for users' third-party secrets (ServerCrypto.kt). Never rotate it
  *                               without re-encrypting `users/{uid}/private/integrations`.
  *  - CRON_SECRET              — `?key=` for the cron endpoints (phase 2).
+ *  - OPENAI_API_KEY           — optional; the customs-reply follow-up summarises ShipEntegra's answer with it
+ *                               (phase 4). Without it a reply is still found and stored, unsummarised.
  */
 internal class ServerNotConfiguredException(val variable: String) : IllegalStateException("$variable env var is not set")
 
@@ -19,6 +21,7 @@ internal object ServerEnv {
     const val FIREBASE_SERVICE_ACCOUNT = "FIREBASE_SERVICE_ACCOUNT"
     const val CREDENTIALS_KEY = "CREDENTIALS_KEY"
     const val CRON_SECRET = "CRON_SECRET"
+    const val OPENAI_API_KEY = "OPENAI_API_KEY"
 
     private val REQUIRED = listOf(FIREBASE_SERVICE_ACCOUNT, CREDENTIALS_KEY)
 

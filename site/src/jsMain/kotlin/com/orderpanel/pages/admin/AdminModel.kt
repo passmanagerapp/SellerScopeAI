@@ -46,6 +46,9 @@ data class AdminOrder(
     val shipToPhone: String    = "",
     val shipToEmail: String    = "",
     val kgDesi: Double         = 0.0,  // billed kg/desi from ShipEntegra priceInfo; 0 = not priced yet
+    // ── Customs risk (phase 4) ──
+    val lastMileCarrier: String = "",        // "UPS" / "FedEx" from ShipEntegra's tracking feed; blank = unknown
+    val lastMileTrackingNumber: String = "", // that carrier's own waybill (the TSCA form wants FedEx's)
 )
 
 @Serializable
@@ -124,6 +127,13 @@ data class ShopSettings(
     val iossSg: String = "",               // Singapore GST number
     val skuKgDesi: Map<String, Double> = emptyMap(), // billable kg/desi of one piece, per SKU
     val usdTryRate: Double = 0.0,          // 1 USD = X TRY — expenses entered in TRY are converted; 0 = none
+    // ── TSCA certification (customs risk, phase 4): the seller signs their own form ──
+    val tscaCompany: String = "",
+    val tscaAddress: String = "",
+    val tscaName: String = "",
+    val tscaTitle: String = "",
+    val tscaPhone: String = "",
+    val tscaEmail: String = "",
 )
 
 /**

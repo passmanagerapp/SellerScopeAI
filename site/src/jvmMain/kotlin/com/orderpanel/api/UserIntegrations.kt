@@ -123,6 +123,9 @@ internal object UserIntegrations {
     suspend fun usersWithShipEntegra(): List<String> =
         fsQueryEq("", "users", "hasShipEntegra", fvBool(true)).mapNotNull(::fsUserIdOf).distinct()
 
+    suspend fun usersWithGmail(): List<String> =
+        fsQueryEq("", "users", "hasGmail", fvBool(true)).mapNotNull(::fsUserIdOf).distinct()
+
     private suspend fun patchDoc(uid: String, fields: Map<String, String>) {
         val body = fields.entries.joinToString(",", prefix = """{"fields":{""", postfix = "}}") { (k, v) -> "\"$k\":$v" }
         val (status, resp) = fsPatch(userPath(uid, DOC), body, fields.keys.toList())

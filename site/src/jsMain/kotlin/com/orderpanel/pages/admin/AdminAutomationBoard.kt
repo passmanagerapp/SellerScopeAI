@@ -24,6 +24,8 @@ internal data class AutomationStatus(
     val lastShipSyncAtSummary: String = "",
     val lastPriceAt: String = "",
     val lastPriceAtSummary: String = "",
+    val lastCustomsReplyAt: String = "",
+    val lastCustomsReplyAtSummary: String = "",
 )
 
 internal suspend fun fsLoadAutomationStatus(): AutomationStatus? = try {
@@ -35,7 +37,7 @@ private class Job(val key: String, val label: String, val color: String, val tim
 
 private val MONO = "ui-monospace, SFMono-Regular, \"SF Mono\", Menlo, Consolas, \"Liberation Mono\", monospace"
 
-/** Mirrors CronScheduler.kt: sync 08/12/18 daily, ship-sync 16/22 daily, price 19:00 Mon–Sat (TR). */
+/** Mirrors CronScheduler.kt: sync 08/12/18 daily, ship-sync 16/22 daily, price 19:00 Mon–Sat (TR); customs replies are polled every 10 min (own line below). */
 private fun jobs() = listOf(
     Job("sync", tr("admin_auto_job_sync"), "#58a6ff", listOf("08:00", "12:00", "18:00"), 6),
     Job("ship-sync", tr("admin_auto_job_ship"), "#39c5cf", listOf("16:00", "22:00"), 6),
@@ -150,6 +152,16 @@ internal fun AutomationScheduleBoard(shipEntegraConnected: Boolean?, onRan: () -
                             }
                             onClick { runNow(j) }
                         }) { Text(if (running == j.key) tr("admin_auto_running") else "▶ ${tr("admin_auto_run_now")}") }
+                    }
+                }
+                // Customs-reply follow-up: polled every 10 min (Mon 12–22, Tue–Fri 08–22 TR), only for users with Gmail.
+                if (st?.lastCustomsReplyAt?.isNotBlank() == true) {
+                    Div({ style { property("display", "flex"); property("flex-wrap", "wrap"); property("align-items", "center"); property("gap", "6px 10px") } }) {
+                        Span({ style { property("color", "#bc8cff"); property("min-width", "120px") } }) { Text("# ${tr("admin_auto_job_customs")}") }
+                        Span({ style { property("color", fg) } }) { Text(st.lastCustomsReplyAt) }
+                        val summary = st.lastCustomsReplyAtSummary
+                        if (summary.isNotBlank()) Span({ style { property("color", if (summary.contains("hata")) "#f85149" else muted) } }) { Text("· $summary") }
+                        Span({ style { property("color", dim) } }) { Text("· ${tr("admin_auto_customs_note")}") }
                     }
                 }
                 if (message.isNotEmpty()) Div({ style { property("color", if (messageBad) "#f85149" else "#3fb950"); property("margin-top", "4px") } }) { Text("$ $message") }

@@ -50,10 +50,20 @@ internal fun OrdersTodaySection(
     onOpenLabels: ((Set<String>) -> Unit)?,
     onShippingCalc: (() -> Unit)?,
     onSelectOrder: (AdminOrder) -> Unit,
+    // Customs-risk card (phase 4): needs the live lists because it can refresh / delete rows.
+    ordersState: MutableState<List<AdminOrder>>,
+    replacements: MutableState<List<ReplacementEntry>>,
+    setTrackingDialog: (ShipmentData?) -> Unit,
+    setTrackingDialogName: (String) -> Unit,
+    setTrackingDialogError: (String) -> Unit,
+    onSaveCertifier: suspend (TscaCertifier) -> Unit,
 ) {
     val reports = rememberOpenShippingReports()
     val labelOrders = labelDueOrders(orders)
+    val dismissedRisks = remember { mutableStateOf(loadCustomsDismissed()) }
+    val riskCount = customsRiskCount(orders, replacements.value, dismissedRisks.value)
     val cards = listOf(
+        TaskCard("risk", tr("admin_cr_title"), tr("admin_cr_card_desc"), riskCount, P.risk),
         TaskCard("label", tr("admin_ol_stage_needs_label"), tr("admin_ot_label_desc"), labelOrders.size, P.warn),
         TaskCard("report", tr("admin_sr_title"), shippingReportSummary(reports.value), reports.value.size, P.text),
     )
@@ -129,6 +139,10 @@ internal fun OrdersTodaySection(
         if (openId != null) {
             Div({ style { property("background", P.surface); property("border", "1px solid ${P.border}"); property("border-radius", "10px"); property("overflow", "hidden") } }) {
                 when (openId) {
+                    "risk" -> CustomsRiskPanel(
+                        ordersState, replacements, dismissedRisks, P.input,
+                        setTrackingDialog, setTrackingDialogName, setTrackingDialogError, onSaveCertifier,
+                    )
                     "label" -> LabelTaskRows(labelOrders, onOpenLabels, onSelectOrder)
                     "report" -> ShippingReportBody(reports)
                 }

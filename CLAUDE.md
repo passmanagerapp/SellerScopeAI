@@ -43,7 +43,7 @@ only integration. Work is phased; see "Port status" below.
 - Railway env vars (set in the Railway dashboard, never committed), read only in `api/ServerEnv.kt`:
   `FIREBASE_SERVICE_ACCOUNT` and `CREDENTIALS_KEY` (required since phase 1; a missing one is logged at
   startup and the route answers 503 naming it), `CRON_SECRET` (only for `/api/cron-run`; the in-process
-  scheduler doesn't need it), later `OPENAI_API_KEY`.
+  scheduler doesn't need it), optional `OPENAI_API_KEY` (customs-reply summaries).
   **Never change `CREDENTIALS_KEY`** once users have connected — their stored secrets become unreadable.
 
 ## Architecture
@@ -97,8 +97,8 @@ only integration. Work is phased; see "Port status" below.
 ### Orders tab (phase 3) — `pages/admin/`
 
 Top to bottom: `AdminAutomationBoard.kt` (server schedule + last runs + per-user "run now"; twin of
-`CronScheduler.kt` — keep in sync), `AdminOrdersToday.kt` (labels due via the batch-day rule, open
-shipping reports), then the ledger `AdminOrdersLedger.kt` (month stepper, one-line P&L with the editable
+`CronScheduler.kt` — keep in sync), `AdminOrdersToday.kt` (customs risk, labels due via the batch-day
+rule, open shipping reports), then the ledger `AdminOrdersLedger.kt` (month stepper, one-line P&L with the editable
 ads cell, stage pills, day-grouped table, print tools) with `AdminOrderDrawer.kt` beside it and
 `AdminOrderEditDialog.kt` for changes. `AdminLabelDialog.kt` buys labels (quotes every service, cheapest
 pre-selected incl. EU FedEx surcharges, never resends), `AdminShippingCalculatorDialog.kt`,
@@ -107,6 +107,30 @@ pre-selected incl. EU FedEx surcharges, never resends), `AdminShippingCalculator
 `ShopSettings` load/save), data layer `AdminData.kt`. GTIP, label content, IOSS numbers and per-SKU
 kg/desi are the seller's `ShopSettings`, never constants. `pages/Admin.kt` still hosts the page shell,
 CSV import, new-order form, charts and the other tabs.
+
+### Returns, expenses, damage, customs (phase 4) — `pages/admin/`
+
+- **Returns & Exchanges tab** (`AdminReturnsTab.kt`, drawer `AdminReturnsDrawer.kt`, start dialog
+  `AdminReturnsStart.kt`): refunds are `losses` with reason "Refund" (old Loss-tab entries saved as "İade"
+  count too), replacements are `replacements/{seOrderId}` (encrypted, `AdminReturnsData.kt`). Deleting a
+  replacement writes a `replacements_dismissed/{id}` tombstone that `JobOrderSync.kt` honours.
+  A replacement for an order with a ShipEntegra id opens `AdminManualShipmentDialog.kt`: address read live
+  (`/api/ship-entegra-order-detail`), `POST /orders` sent **once** (never retried), then the label in the
+  same dialog. The AhrarWood-only bits it expected live in `AdminLabelCompat.kt` (GTIP / content / IOSS
+  from ShopSettings, no EU PID table yet — PIDs are typed, no per-option kg/desi).
+- **Expenses** (`AdminExpensesTabs.kt`, `monthly_expenses`): typed in TRY, stored in USD at
+  `ShopSettings.usdTryRate`, set on the tab itself; no rate = no save.
+- **Damage claims** (same file, `damaged_comps`) + **packaging photos** (`AdminPackagingPhotos.kt`,
+  Storage `users/{uid}/packaging_photos/…`, rules in `storage.rules`). "New case" can drop a claim draft
+  with photos into the seller's own Gmail (`/api/damage-claim-draft`, IMAP APPEND, 409 without Gmail).
+- **Customs risk** (`AdminCustomsRiskPanel.kt`, a Today card): shipped ≥ 5 days (Sundays excluded) in the
+  last 45 days and not delivered. "Mail" opens a Gmail compose tab and starts a follow-up
+  (`users/{uid}/customs_followups/{tracking}`); `JobCustomsReplies.kt`, polled by the scheduler every
+  10 min for Gmail users, finds ShipEntegra's reply and stores it encrypted (ADR-0007).
+  "TSCA" (`AdminTscaDialog.kt` → `AdminTscaPdf.kt`) draws the form with the seller's own certifier
+  details (`ShopSettings.tsca*`), prefilling FedEx's waybill from `lastMileTrackingNumber`, which
+  `JobShippingSync.kt` stores.
+- Gmail is connected per user on App Info (`GmailConnectionCard`, same card component as ShipEntegra).
 
 ### Data — Firestore (project `sellerscopeai`)
 
@@ -152,8 +176,9 @@ HTTP/1.1 + explicit connect/request timeouts + one retry (never retry `POST /ord
       edit dialog, label dialog, shipping calculator, remote-area warning, print slips + barcodes);
       signed-out `/admin` redirects to `/login`. Left out: AhrarWood's AI orders assistant and decorative
       analog clock.
-- [ ] Phase 4 — Returns & replacements + manual shipment, Loss, Expenses, Damage claims, Customs risk + TSCA,
-      customs-reply follow-up (per-user Gmail, `OPENAI_API_KEY`).
+- [x] Phase 4 — Returns & exchanges tab + manual replacement shipment, expenses, damage claims (Gmail
+      draft, packaging photos), customs risk + TSCA (per-seller form) + customs-reply follow-up (per-user
+      Gmail, optional `OPENAI_API_KEY`). Left out: AhrarWood's EU PID CSV table, per-option kg/desi rules.
 - [ ] Phase 5 — Analytics (summary, shipping, country, colour), Settings / App Info, i18n audit.
 - [ ] Phase 6 — Railway env + DNS cutover, delete `docs/`.
 
