@@ -32,6 +32,7 @@ import org.jetbrains.compose.web.dom.*
 import com.orderpanel.strings.AboutStrings
 import com.orderpanel.strings.getStrings
 import com.orderpanel.strings.tr
+import com.orderpanel.api.serverCall
 import com.orderpanel.pages.admin.*
 import com.varabyte.kobweb.compose.style.KobwebComposeStyleSheet.attr
 
@@ -168,6 +169,16 @@ private fun AdminDashboard(onLogout: () -> Unit) {
     // Ad spend edit state
     var editingAd by remember { mutableStateOf(false) }
     val ledgerState = remember { OrdersLedgerState() }
+    var nowMs by remember { mutableStateOf(Date().getTime()) }
+    var shipEntegraConnected by remember { mutableStateOf<Boolean?>(null) }
+    var ordersReloadTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(60_000); nowMs = Date().getTime() }
+    }
+    // A manual job run changed orders server-side: reload them.
+    LaunchedEffect(ordersReloadTick) {
+        if (ordersReloadTick > 0) try { orders.value = fsLoadOrders().first } catch (_: Throwable) {}
+    }
     var shopSettings by remember { mutableStateOf(ShopSettings()) }
     var isMobileView by remember { mutableStateOf(window.innerWidth < 900) }
     DisposableEffect(Unit) {
@@ -213,6 +224,9 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         snapshots.value   = fsLoadSnapshots()
                         losses.value      = fsLoadLosses()
                         shopSettings      = fsLoadShopSettings()
+                        shipEntegraConnected = serverCall("integrations-status").let { r ->
+                            if (r.ok) runCatching { JSON.parse<dynamic>(r.body).shipEntegra.connected as Boolean }.getOrNull() else null
+                        }
                         // If orders span multiple months switch to "all" so nothing is hidden
                         val months = loaded.mapNotNull { orderMonthKey(it.orderDate) }.distinct()
                         when {
@@ -916,6 +930,20 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                 }
                             }) { Text(saveError.value) }
                         }
+
+                        // ── Automation board + Today (AhrarWood port) ───────────────────
+                        AutomationScheduleBoard(shipEntegraConnected) { ordersReloadTick++ }
+                        OrdersTodaySection(
+                            nowMs = nowMs,
+                            isLoading = isLoading.value,
+                            orders = orders.value,
+                            onOpenLabels = null,
+                            onShippingCalc = null,
+                            onSelectOrder = { o ->
+                                if (orderMonthKey(o.orderDate) != filterMonth.value) filterMonth.value = orderMonthKey(o.orderDate) ?: filterMonth.value
+                                openInLedger(ledgerState, o.id)
+                            },
+                        )
 
                         // ── New Order Dialog ──────────────────────────────────
                         if (showForm.value) {
