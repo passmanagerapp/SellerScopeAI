@@ -822,4 +822,24 @@
     <string name="admin_shipcalc_weight">Ağırlık (kg)</string>
     <string name="admin_shipcalc_width">En (cm)</string>
     <string name="admin_working_ellipsis">Çalışıyor…</string>
+    <string name="admin_ol_select_for_print">Yazdırmak için seç:</string>
+    <string name="admin_print_barcodes">Barkod yazdır</string>
+    <string name="admin_print_export_pdf">Sipariş detay+Barkod yazdır</string>
+    <string name="admin_print_label_color">Color</string>
+    <string name="admin_print_label_country">Ülke</string>
+    <string name="admin_print_label_date">Tarih</string>
+    <string name="admin_print_label_email">E-posta</string>
+    <string name="admin_print_label_phone">Telefon</string>
+    <string name="admin_print_label_purchased_option">Purchased option</string>
+    <string name="admin_print_label_qty">Adet</string>
+    <string name="admin_print_label_sku">SKU</string>
+    <string name="admin_print_label_to">Alıcı</string>
+    <string name="admin_print_options_more">… devamı için siparişe bak</string>
+    <string name="admin_print_quick_filter_placeholder">SKU, gün sayısı veya renk…</string>
+    <string name="admin_print_select_all">Tümünü seç</string>
+    <string name="admin_print_select_day">Bu günün siparişlerini seç</string>
+    <string name="admin_print_sugg_color">rengindeki siparişleri seç</string>
+    <string name="admin_print_sugg_days_prefix">Son</string>
+    <string name="admin_print_sugg_days_suffix">günün siparişlerini seç</string>
+    <string name="admin_print_sugg_sku">SKU&apos;lu siparişleri seç</string>
 </resources>

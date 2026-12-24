@@ -1285,6 +1285,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                 }
                             },
                             onOpenLabel = { o -> labelPicked = listOf(o) },
+                            logoUrl = shopLogoUrl.value,
                         )
 
                         labelPicked?.let { picked ->

@@ -821,4 +821,24 @@
     <string name="admin_shipcalc_weight">Weight (kg)</string>
     <string name="admin_shipcalc_width">Width (cm)</string>
     <string name="admin_working_ellipsis">Working…</string>
+    <string name="admin_ol_select_for_print">Select for printing:</string>
+    <string name="admin_print_barcodes">Print barcodes</string>
+    <string name="admin_print_export_pdf">Print order details+barcode</string>
+    <string name="admin_print_label_color">Color</string>
+    <string name="admin_print_label_country">Country</string>
+    <string name="admin_print_label_date">Date</string>
+    <string name="admin_print_label_email">Email</string>
+    <string name="admin_print_label_phone">Phone</string>
+    <string name="admin_print_label_purchased_option">Purchased option</string>
+    <string name="admin_print_label_qty">Qty</string>
+    <string name="admin_print_label_sku">SKU</string>
+    <string name="admin_print_label_to">To</string>
+    <string name="admin_print_options_more">… see the order for the rest</string>
+    <string name="admin_print_quick_filter_placeholder">SKU, day count, or color…</string>
+    <string name="admin_print_select_all">Select all</string>
+    <string name="admin_print_select_day">Select this day&apos;s orders</string>
+    <string name="admin_print_sugg_color">color — select matching orders</string>
+    <string name="admin_print_sugg_days_prefix">Last</string>
+    <string name="admin_print_sugg_days_suffix">days — select matching orders</string>
+    <string name="admin_print_sugg_sku">SKU — select matching orders</string>
 </resources>

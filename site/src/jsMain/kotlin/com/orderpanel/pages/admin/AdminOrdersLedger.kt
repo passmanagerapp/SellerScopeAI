@@ -25,6 +25,8 @@ internal class OrdersLedgerState {
     var drawerClosed by mutableStateOf(false)
     var tableOpen by mutableStateOf(true)
     var editing by mutableStateOf<AdminOrder?>(null)
+    val printSelected = mutableStateOf<Set<String>>(emptySet())
+    var printQuickFilter by mutableStateOf("")
 }
 
 internal class OrdersLedgerTotals(
@@ -80,6 +82,7 @@ internal fun OrdersLedgerSection(
     onEditAds: (() -> Unit)?,
     onDelete: (AdminOrder) -> Unit,
     onOpenLabel: ((AdminOrder) -> Unit)?,
+    logoUrl: String = "",
 ) {
     val inRange = monthOrders.filter { o ->
         val d = isoDayOf(o.orderDate)
@@ -99,6 +102,9 @@ internal fun OrdersLedgerSection(
                 else -> list.sortedByDescending { orderDateSortKey(it.orderDate) }
             }
         }
+    // Print tools show while the bench stages are filtered; slips cover everything still on the bench.
+    val canPrint = state.stageFilter == OrderStage.NeedsLabel || state.stageFilter == OrderStage.Packed
+    val printCandidates = inRange.filter { it.status == "Processing" }
     val selected = state.selectedId?.let { id -> orders.value.firstOrNull { it.id == id } }
         ?: if (!state.drawerClosed && !isMobile) displayOrders.firstOrNull() else null
 
@@ -146,6 +152,7 @@ internal fun OrdersLedgerSection(
             }
         } else if (state.tableOpen) {
             LedgerFilters(state, inRange, displayOrders.size)
+            if (canPrint) PrintTools(state, printCandidates, orders.value, logoUrl)
             Div({ style { property("display", "flex"); property("gap", "16px"); property("align-items", "flex-start") } }) {
                 Div({
                     style {
@@ -154,7 +161,7 @@ internal fun OrdersLedgerSection(
                     }
                 }) {
                     Div({ style { property("overflow-x", "auto") } }) {
-                        if (isMobile) LedgerCards(displayOrders, state, selected?.id) else LedgerTable(displayOrders, state, selected?.id)
+                        if (isMobile) LedgerCards(displayOrders, state, selected?.id) else LedgerTable(displayOrders, state, selected?.id, canPrint)
                     }
                     LedgerLegend()
                 }
@@ -385,12 +392,16 @@ private fun LedgerFilters(state: OrdersLedgerState, inRange: List<AdminOrder>, s
 }
 
 @Composable
-private fun LedgerTable(displayOrders: List<AdminOrder>, state: OrdersLedgerState, selectedId: String?) {
+private fun LedgerTable(displayOrders: List<AdminOrder>, state: OrdersLedgerState, selectedId: String?, showCheck: Boolean) {
     val maxProfit = displayOrders.maxOfOrNull { it.profit }?.takeIf { it > 0.0 } ?: 1.0
     val flat = state.sortOrder == "revenue"
+    val cols = if (showCheck) "6" else "5"
     Table({ style { property("width", "100%"); property("min-width", "640px"); property("border-collapse", "collapse"); property("table-layout", "fixed"); property("font-size", "13px"); property("font-variant-numeric", "tabular-nums") } }) {
         Thead {
             Tr({ style { property("border-bottom", "1px solid ${P.border}") } }) {
+                if (showCheck) Th({ style { property("padding", "9px 0 9px 14px"); property("width", "32px") } }) {
+                    PrintCheckbox(displayOrders.map { it.id }.toSet(), state.printSelected, tr("admin_print_select_all"))
+                }
                 listOf(tr("admin_col_receiver") to "25%", tr("admin_ol_col_product") to "20%", tr("admin_ol_col_process") to "27%",
                     tr("admin_ol_col_breakdown") to "18%", tr("admin_dist_slice_net") to "10%").forEachIndexed { i, (label, width) ->
                     Th({
@@ -404,17 +415,20 @@ private fun LedgerTable(displayOrders: List<AdminOrder>, state: OrdersLedgerStat
         }
         Tbody {
             if (displayOrders.isEmpty()) {
-                Tr { Td({ attr("colspan", "5"); style { property("padding", "48px 24px"); property("text-align", "center"); property("color", P.sub) } }) { Text(tr("admin_no_orders_match_filters")) } }
+                Tr { Td({ attr("colspan", cols); style { property("padding", "48px 24px"); property("text-align", "center"); property("color", P.sub) } }) { Text(tr("admin_no_orders_match_filters")) } }
             }
             val row: @Composable (AdminOrder) -> Unit = { o ->
-                LedgerRow(o, o.id == selectedId, maxProfit, showDate = flat) { state.selectedId = o.id; state.drawerClosed = false }
+                LedgerRow(o, o.id == selectedId, maxProfit, showDate = flat, check = if (showCheck) state.printSelected else null) { state.selectedId = o.id; state.drawerClosed = false }
             }
             if (flat) displayOrders.forEach { o -> key(o.id) { row(o) } }
             else displayOrders.groupBy { isoDayOf(it.orderDate) }.forEach { (day, dayOrders) ->
                 Tr {
-                    Td({ attr("colspan", "5"); style { property("padding", "7px 16px"); property("background", P.head); property("font-size", "12px"); property("border-bottom", "1px solid ${P.border}") } }) {
+                    Td({ attr("colspan", cols); style { property("padding", "7px 16px"); property("background", P.head); property("font-size", "12px"); property("border-bottom", "1px solid ${P.border}") } }) {
                         Div({ style { property("display", "flex"); property("flex-wrap", "wrap"); property("justify-content", "space-between"); property("gap", "2px 12px") } }) {
-                            Span({ style { property("font-weight", "600") } }) { Text(dayTitle(day)) }
+                            Span({ style { property("font-weight", "600"); property("display", "flex"); property("align-items", "center"); property("gap", "10px") } }) {
+                                if (showCheck) PrintCheckbox(dayOrders.map { it.id }.toSet(), state.printSelected, "${tr("admin_print_select_day")}: ${dayTitle(day)}")
+                                Text(dayTitle(day))
+                            }
                             Span({ style { property("color", P.sub) } }) { Text("${dayOrders.size} ${tr("admin_orders_word")} · \$${dayOrders.sumOf { it.profit }.money()} ${tr("admin_ol_earned_word")}") }
                         }
                     }
@@ -470,7 +484,7 @@ private fun Steps(o: AdminOrder, tone: String) {
 }
 
 @Composable
-private fun LedgerRow(o: AdminOrder, selected: Boolean, maxProfit: Double, showDate: Boolean, onSelect: () -> Unit) {
+private fun LedgerRow(o: AdminOrder, selected: Boolean, maxProfit: Double, showDate: Boolean, check: MutableState<Set<String>>?, onSelect: () -> Unit) {
     val stage = orderStage(o)
     val tone = stageColor(stage)
     val ellipsis: org.jetbrains.compose.web.css.StyleScope.() -> Unit = { property("white-space", "nowrap"); property("overflow", "hidden"); property("text-overflow", "ellipsis") }
@@ -479,6 +493,9 @@ private fun LedgerRow(o: AdminOrder, selected: Boolean, maxProfit: Double, showD
         style { property("border-bottom", "1px solid ${P.border}"); property("cursor", "pointer"); if (selected) property("background", P.head) }
         onClick { onSelect() }
     }) {
+        if (check != null) Td({ style { property("padding", "8px 0 8px 14px") }; onClick { it.stopPropagation() } }) {
+            PrintCheckbox(setOf(o.id), check, "${tr("admin_ol_select_for_print")} ${o.receiverName}")
+        }
         Td({ style { property("padding", "8px 10px 8px 16px"); property("min-width", "0") } }) {
             Div({ style { property("display", "flex"); property("flex-direction", "column"); property("gap", "2px"); property("min-width", "0") } }) {
                 Button({
@@ -567,5 +584,56 @@ private fun LedgerLegend() {
         Item(tr("admin_ol_pnl_tariff"), P.cTar)
         Item(tr("admin_ol_legend_unpriced"), P.hatch, wide = true)
         Span({ style { property("margin-left", "auto") } }) { Text(tr("admin_ol_legend_length")) }
+    }
+}
+
+/** Ticks or unticks every one of [ids]; shown ticked only while all of them are. */
+@Composable
+private fun PrintCheckbox(ids: Set<String>, selected: MutableState<Set<String>>, label: String) {
+    Input(InputType.Checkbox) {
+        attr("aria-label", label)
+        checked(ids.isNotEmpty() && selected.value.containsAll(ids))
+        onInput { e ->
+            val on = e.target.asDynamic().checked as Boolean
+            selected.value = if (on) selected.value + ids else selected.value.filter { it !in ids }.toSet()
+        }
+        style { property("accent-color", P.accent); property("cursor", "pointer") }
+    }
+}
+
+@Composable
+private fun PrintTools(state: OrdersLedgerState, candidates: List<AdminOrder>, allOrders: List<AdminOrder>, logoUrl: String) {
+    Div({ style { property("display", "flex"); property("flex-wrap", "wrap"); property("align-items", "center"); property("gap", "8px 12px") } }) {
+        Div({ style { property("position", "relative") } }) {
+            Input(InputType.Text) {
+                value(state.printQuickFilter); onInput { state.printQuickFilter = it.value }
+                attr("placeholder", tr("admin_print_quick_filter_placeholder")); attr("aria-label", tr("admin_print_quick_filter_placeholder"))
+                style { property("border", "1px solid ${P.border}"); property("border-radius", "7px"); property("background", P.surface); property("color", P.text); property("font-size", "12px"); property("font-weight", "600"); property("padding", "6px 10px"); property("font-family", "inherit"); property("width", "200px") }
+            }
+            val q = state.printQuickFilter.trim()
+            if (q.isNotEmpty()) {
+                val days = q.toIntOrNull()?.takeIf { it > 0 }
+                @Composable
+                fun Suggestion(label: String, enabled: Boolean, pick: () -> Unit) {
+                    Button({
+                        if (!enabled) attr("disabled", "")
+                        style { property("display", "block"); property("width", "100%"); property("text-align", "left"); property("padding", "8px 12px"); property("border", "0"); property("border-top", "1px solid ${P.border}"); property("background", "transparent"); property("font-family", "inherit"); property("font-size", "12px"); property("color", if (enabled) P.text else P.sub); property("cursor", if (enabled) "pointer" else "default") }
+                        onClick { if (enabled) { pick(); state.printQuickFilter = "" } }
+                    }) { Text(label) }
+                }
+                Div({ style { property("position", "absolute"); property("top", "calc(100% + 4px)"); property("left", "0"); property("z-index", "50"); property("min-width", "260px"); property("background", P.surface); property("border", "1px solid ${P.border}"); property("border-radius", "8px"); property("box-shadow", "0 8px 24px rgba(0,0,0,0.4)"); property("overflow", "hidden") } }) {
+                    Suggestion("\"$q\" ${tr("admin_print_sugg_sku")}", true) { state.printSelected.value = ordersMatchingSku(candidates, q) }
+                    Suggestion("${tr("admin_print_sugg_days_prefix")} $q ${tr("admin_print_sugg_days_suffix")}", days != null) { days?.let { state.printSelected.value = ordersFromLastDays(candidates, it) } }
+                    Suggestion("\"$q\" ${tr("admin_print_sugg_color")}", true) { state.printSelected.value = ordersMatchingColor(candidates, q) }
+                }
+            }
+        }
+        val picked = allOrders.filter { it.id in state.printSelected.value }
+        if (picked.isNotEmpty()) {
+            OrdersButton("${tr("admin_print_export_pdf")} (${picked.size})", kind = OrdersButtonKind.Primary, minHeight = "30px") { exportOrdersToPrint(picked, logoUrl) }
+            val slips = orderBarcodeSlips(picked)
+            OrdersButton("${tr("admin_print_barcodes")} (${slips.size})", minHeight = "30px", enabled = slips.isNotEmpty()) { printBarcodeSlips(slips) }
+            OrdersButton(tr("admin_reset"), kind = OrdersButtonKind.Ghost, minHeight = "30px") { state.printSelected.value = emptySet() }
+        }
     }
 }
