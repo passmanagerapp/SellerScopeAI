@@ -225,8 +225,11 @@ private suspend fun fsDeleteSnapshot(month: String) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 // Extract YYYY-MM key from a MM/DD/YY date (used by the month selector)
+// Order dates come in two shapes: "MM/DD/YY" (CSV / hand-entered, legacy) and ISO
+// "yyyy-MM-dd[ HH:mm:ss]" (ShipEntegra sync, and the canonical format going forward — ADR-0006).
+// These three helpers accept both; normalizeCsvDate() maps ISO onto MM/DD/YY.
 private fun orderMonthKey(date: String): String? {
-    val p = date.split("/")
+    val p = normalizeCsvDate(date).split("/")
     if (p.size != 3) return null
     val mm = p[0].padStart(2, '0')
     val yy = p[2].trim()
@@ -235,13 +238,18 @@ private fun orderMonthKey(date: String): String? {
 
 // MM/DD/YY → YYYYMMDD string for chronological sorting
 private fun orderDateSortKey(date: String): String {
-    val p = date.split("/")
-    if (p.size != 3) return date
-    return "20${p[2].trim()}${p[0].padStart(2, '0')}${p[1].padStart(2, '0')}"
+    val s = date.trim()
+    // ISO keeps its time of day, so same-day orders still sort by time.
+    if (s.length >= 10 && s.substring(0, 10).matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+        return s.substring(0, 10).replace("-", "") + s.drop(10).filter { it.isDigit() }.padEnd(6, '0').take(6)
+    }
+    val p = normalizeCsvDate(s).split("/")
+    if (p.size != 3) return s
+    return "20${p[2].trim()}${p[0].padStart(2, '0')}${p[1].padStart(2, '0')}000000"
 }
 
 private fun parseDateMs(mmddyy: String): Double? {
-    val p = mmddyy.split("/")
+    val p = normalizeCsvDate(mmddyy).split("/")
     if (p.size != 3) return null
     val mm = p[0].toIntOrNull() ?: return null
     val dd = p[1].toIntOrNull() ?: return null
@@ -2269,7 +2277,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                                                         onMouseEnter { cloneHovered = true }
                                                                         onMouseLeave { cloneHovered = false }
                                                                         onClick {
-                                                                            fDate      = o.orderDate.split("/").let { p -> if (p.size == 3) "20${p[2]}-${p[0]}-${p[1]}" else "" }
+                                                                            fDate      = normalizeCsvDate(o.orderDate).split("/").let { p -> if (p.size == 3) "20${p[2]}-${p[0]}-${p[1]}" else "" }
                                                                             fQty       = o.orderQuantity.toString()
                                                                             fName      = o.receiverName
                                                                             fTracking  = o.trackingNumber

@@ -99,3 +99,75 @@ data class LossEntry(
 
 @Serializable
 data class EncryptedPayload(val enc: String = "")
+
+/**
+ * Per-user money settings (`app_config/settings`). The server reads these when it creates orders from
+ * ShipEntegra: `profit` = marketplace earnings estimated from the order total with these fee rates
+ * (defaults = Etsy US published rates, as AhrarWood used), and a first US tariff estimate that the
+ * price update later replaces with the customs charges ShipEntegra actually billed.
+ */
+@Serializable
+data class ShopSettings(
+    val transactionFeePct: Double = 6.5,   // % of subtotal
+    val paymentFeePct: Double = 6.5,       // % of order total
+    val regulatoryFeePct: Double = 1.67,   // % of subtotal
+    val usTariffPct: Double = 10.0,        // % of declared value, US orders, until real charges arrive
+    val usdPerEur: Double = 0.0,           // 1 EUR = X USD — converts EUR customs charges; 0 = leave as-is
+)
+
+/**
+ * A free replacement shipment for a damaged / lost order (`replacements/{seOrderId}` or a hand-entered
+ * id). Never changes the original order's netProfit. The ShipEntegra sync creates one for every shipment
+ * in the "Manuel Orders" store and afterwards only refreshes `deliveryStatus`; the price update fills
+ * `shippingCost` / `tariffCost`. Deleting one leaves a `replacements_dismissed/{id}` tombstone so the sync
+ * doesn't bring it back.
+ */
+@Serializable
+data class ReplacementEntry(
+    val id: String = "",
+    val month: String = "",            // YYYY-MM — which month view shows it
+    val originalOrderId: String = "",
+    val receiverName: String = "",
+    val sku: String = "",
+    val productCost: Double = 0.0,
+    val shippingCost: Double = 0.0,
+    val tariffCost: Double = 0.0,
+    val trackingNumber: String = "",
+    val seOrderId: String = "",
+    val shippingDate: String = "",
+    val deliveryStatus: String = "Processing", // Processing / Shipped / Delivered
+    val source: String = "",           // "api" or "manual"
+)
+
+/**
+ * One price-update run's "shipping report" (`shipping_reports/{runId}`): every newly priced shipment next
+ * to the previous priced shipment of the same product to the same country. Raw values only — the panel
+ * builds the verdicts. `dismissed` hides it for good.
+ */
+@Serializable
+data class ShippingReport(
+    val id: String = "",
+    val createdAt: String = "",
+    val dismissed: Boolean = false,
+    val rows: List<ShippingReportRow> = emptyList(),
+)
+
+@Serializable
+data class ShippingReportRow(
+    val orderId: String = "",
+    val receiver: String = "",
+    val sku: String = "",
+    val option: String = "",
+    val qty: Int = 1,
+    val country: String = "",
+    val carrier: String = "",
+    val shipDate: String = "",
+    val price: Double = 0.0,
+    val kgDesi: Double = 0.0,
+    val prevOrderId: String = "",      // blank = no earlier comparable shipment
+    val prevReceiver: String = "",
+    val prevShipDate: String = "",
+    val prevPrice: Double = 0.0,
+    val prevKgDesi: Double = 0.0,
+    val prevCarrier: String = "",
+)

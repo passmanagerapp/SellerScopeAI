@@ -23,7 +23,10 @@ only integration. Work is phased; see "Port status" below.
 
 - No test suite exists. Don't invent one.
 - Java 17 toolchain in Docker (21 works locally).
-- In cloud sessions Maven Central sometimes answers 429 — rerun with `--max-workers=1`.
+- In cloud sessions Maven Central sometimes answers 429 or a false 404 — rerun with `--max-workers=1`,
+  or route through Google's Central mirror with a throwaway init script (`beforeSettings` adding
+  `https://maven-central.storage-download.googleapis.com/maven2/` to both repository lists), never a
+  committed repository change.
 - The Kotlin/JS compile needs a big thread stack (`-Xss16m` in `gradle.properties`); without it a
   `--rerun-tasks` export can die with `StackOverflowError`.
 
@@ -39,7 +42,8 @@ only integration. Work is phased; see "Port status" below.
   `sellerscopeai.app` DNS points to Railway, then get deleted. Don't update them.
 - Railway env vars (set in the Railway dashboard, never committed), read only in `api/ServerEnv.kt`:
   `FIREBASE_SERVICE_ACCOUNT` and `CREDENTIALS_KEY` (required since phase 1; a missing one is logged at
-  startup and the route answers 503 naming it), later `CRON_SECRET`, `OPENAI_API_KEY`.
+  startup and the route answers 503 naming it), `CRON_SECRET` (only for `/api/cron-run`; the in-process
+  scheduler doesn't need it), later `OPENAI_API_KEY`.
   **Never change `CREDENTIALS_KEY`** once users have connected — their stored secrets become unreadable.
 
 ## Architecture
@@ -71,6 +75,25 @@ only integration. Work is phased; see "Port status" below.
   JVM twin of `crypto/Crypto.kt` — verified both ways against WebCrypto). Server-owned status docs
   (`app_config/automation_status`, sync cursors) are plain fields.
 
+### Automation (phase 2)
+
+- Jobs (`api/Jobs.kt`): `sync` (`JobOrderSync.kt`, ShipEntegra feed → `admin_orders` / `replacements`),
+  `ship-sync` (`JobShippingSync.kt`, Shipped → Delivered), `price` (`JobPriceUpdate.kt`, billed shipping +
+  customs onto accepted parcels, then `ShippingCostReport.kt`). Each runs per user under a per-user lock
+  and stamps `app_config/automation_status` (`lastSyncAt`, `lastShipSyncAt`, `lastPriceAt` + `…Summary`;
+  a summary containing "hata" is a failure).
+- `api/CronScheduler.kt` (in-process, PROD only) runs them for every user with ShipEntegra connected:
+  sync 08/12/18, ship-sync 16/22, price Mon–Sat 19:00 (TR). The panel's automation board must show the
+  same schedule. `POST /api/cron-run?job=…&key=<CRON_SECRET>` runs one job for everyone;
+  `POST /api/automation-run-now?job=…` runs it for the caller (once per 5 min per job).
+- Pricing does **not** read e-mail (AhrarWood did): a parcel is accepted once ShipEntegra's
+  `?filter=price` returns a price > 0.
+- The sync never duplicates a seller's CSV / hand-entered orders: an open one with the same receiver is
+  adopted, a closed one in the same month suppresses the insert. A user's first sync imports this and
+  last month only.
+- Local end-to-end runs: `FIRESTORE_EMULATOR_HOST=host:port` and `SHIPENTEGRA_API_BASE=http://…` point
+  the server at stand-ins (the server logs a WARNING when either is set). Never set them on Railway.
+
 ### Data — Firestore (project `sellerscopeai`)
 
 - Every user's data lives under `users/{uid}/…` (`admin_orders`, `app_config/skus`,
@@ -80,6 +103,8 @@ only integration. Work is phased; see "Port status" below.
   (`crypto/Crypto.kt`). Legacy plaintext docs are migrated on read. Data classes must keep default
   values for every field and be decoded with `ignoreUnknownKeys` so old blobs still open.
 - Firebase web config (`firebase/FirebaseConfig.kt`) is public by design and committed.
+- Order dates: ISO `yyyy-MM-dd[ HH:mm:ss]` is canonical, legacy `MM/DD/YY` is still read — always go
+  through the date helpers (ADR-0006).
 
 ### ShipEntegra
 
@@ -106,10 +131,12 @@ HTTP/1.1 + explicit connect/request timeouts + one retry (never retry `POST /ord
 - [x] Phase 1 — Firebase-ID-token API guard, per-user encrypted ShipEntegra credentials
       (`/api/integrations-status|save|delete` + the settings card), JVM twin of `Crypto.kt`,
       Firestore REST helpers, extended order model.
-- [ ] Phase 2 — ShipEntegra proxies (orders, detail, create order, label, price, tracking,
-      calculate) and multi-tenant crons (sync, shipping sync, price update, customs replies).
+- [x] Phase 2 — ShipEntegra proxies (orders, detail, create order, label, price, tracking,
+      calculate) and multi-tenant jobs + scheduler (sync, shipping sync, price update, shipping report).
+      Customs-reply follow-up (Gmail + OpenAI) moved to phase 4 with the customs-risk panel it serves.
 - [ ] Phase 3 — split `Admin.kt`; Orders tab (automation board, Today, Ledger, drawer, label dialog).
-- [ ] Phase 4 — Returns & replacements + manual shipment, Loss, Expenses, Damage claims, Customs risk + TSCA.
+- [ ] Phase 4 — Returns & replacements + manual shipment, Loss, Expenses, Damage claims, Customs risk + TSCA,
+      customs-reply follow-up (per-user Gmail, `OPENAI_API_KEY`).
 - [ ] Phase 5 — Analytics (summary, shipping, country, colour), Settings / App Info, i18n audit.
 - [ ] Phase 6 — Railway env + DNS cutover, delete `docs/`.
 

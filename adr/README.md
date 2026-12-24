@@ -13,6 +13,7 @@ new ADR that supersedes the old one.
 | [0003](0003-shipentegra-creationdate-offset.md) | Correct ShipEntegra's creationDate at every read site | Accepted |
 | [0004](0004-kobweb-export-must-force-release-build-target.md) | `kobweb export` must force a RELEASE build target (FULLSTACK layout) | Accepted |
 | [0005](0005-multi-tenant-server-and-shipentegra-only.md) | Multi-tenant Kobweb server on Railway; ShipEntegra is the only integration | Accepted |
+| [0006](0006-order-dates-iso-with-legacy-read.md) | Order dates are stored as ISO; the legacy MM/DD/YY is still read | Accepted |
 
 ## Adding one
 

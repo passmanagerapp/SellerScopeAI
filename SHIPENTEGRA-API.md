@@ -1161,12 +1161,23 @@ All non-2xx responses (`application/json`):
 
 ## How this repo uses it
 
-Every call goes through a thin authenticated proxy in `site/src/jvmMain/kotlin/com/orderpanel/api/`
-using the **calling user's own** ShipEntegra credentials (ADR-0005). The endpoint → file table is
-filled in as the AhrarWood proxies are ported (phase 2); AhrarWood used 8 of the 26 upstream
-endpoints: `POST /auth/token`, `GET /orders/manual`, `GET /orders/manual/{id}?filter=price|general`,
-`POST /orders`, `POST /logistics/labels/shipentegra`, `GET /logistics/shipments/activities`,
-`POST /tools/calculate`.
+Every call goes through `seCall(uid, …)` in `site/src/jvmMain/kotlin/com/orderpanel/api/ShipEntegraClient.kt`
+with the **calling user's own** ShipEntegra credentials and a per-user cached token
+(`ShipEntegraAuth.kt`, ADR-0005). The browser-facing proxies return upstream status + body verbatim.
+
+| Upstream endpoint | Used by | Purpose |
+| --- | --- | --- |
+| `POST /auth/token` | `ShipEntegraAuth.kt` | per-user token, cached 20 min; also validates credentials on connect |
+| `GET /orders/manual` | `ShipEntegraOrders.kt`, `JobOrderSync.kt` | the order feed — paged, **not filtered by `storeId`** so `"Manuel Orders"` replacements come through |
+| `GET /orders/manual/{id}?filter=price` | `ShipEntegraPrice.kt`, `JobPriceUpdate.kt` | billed price + kg/desi + customs once the parcel is accepted (price > 0 = accepted) |
+| `GET /orders/manual/{id}?filter=general` | `ShipEntegraOrderDetail.kt` | manual-shipment dialog: original `shipTo`, items, package |
+| `POST /orders` | `ShipEntegraCreateOrder.kt` | open a replacement shipment — **never resent after a timeout** |
+| `POST /logistics/labels/shipentegra` | `ShipEntegraLabel.kt` | create a label — **never resent after a timeout** (customs charges would double) |
+| `GET /logistics/shipments/activities` | `ShipEntegraTracking.kt`, `JobShippingSync.kt` | delivery status / date |
+| `POST /tools/calculate` | `ShipEntegraCalculate.kt` | price estimate per carrier |
+
+AhrarWood also read ShipEntegra's "Sipariş Kabul Raporu" e-mails over Gmail to know which parcels
+were accepted; SellerScope asks `?filter=price` directly instead, so pricing needs no mailbox.
 
 ## Reality checks
 
