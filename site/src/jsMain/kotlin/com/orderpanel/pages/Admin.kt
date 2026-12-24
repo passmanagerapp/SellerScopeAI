@@ -31,6 +31,7 @@ import org.jetbrains.compose.web.attributes.value
 import org.jetbrains.compose.web.dom.*
 import com.orderpanel.strings.AboutStrings
 import com.orderpanel.strings.getStrings
+import com.orderpanel.strings.tr
 import com.orderpanel.pages.admin.*
 import com.varabyte.kobweb.compose.style.KobwebComposeStyleSheet.attr
 
@@ -166,6 +167,14 @@ private fun AdminDashboard(onLogout: () -> Unit) {
 
     // Ad spend edit state
     var editingAd by remember { mutableStateOf(false) }
+    val ledgerState = remember { OrdersLedgerState() }
+    var shopSettings by remember { mutableStateOf(ShopSettings()) }
+    var isMobileView by remember { mutableStateOf(window.innerWidth < 900) }
+    DisposableEffect(Unit) {
+        val onResize: (dynamic) -> Unit = { isMobileView = window.innerWidth < 900 }
+        window.addEventListener("resize", onResize)
+        onDispose { window.removeEventListener("resize", onResize) }
+    }
     var adInput   by remember { mutableStateOf("") }
     var adSaving  by remember { mutableStateOf(false) }
 
@@ -203,6 +212,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         shopLogoUrl.value = cfg.shopLogoUrl
                         snapshots.value   = fsLoadSnapshots()
                         losses.value      = fsLoadLosses()
+                        shopSettings      = fsLoadShopSettings()
                         // If orders span multiple months switch to "all" so nothing is hidden
                         val months = loaded.mapNotNull { orderMonthKey(it.orderDate) }.distinct()
                         when {
@@ -907,113 +917,6 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                             }) { Text(saveError.value) }
                         }
 
-                        // ── Stat cards ────────────────────────────────────────
-                        Div({ style { property("display", "grid"); property("grid-template-columns", "repeat(4, 1fr)"); property("gap", "14px") } }) {
-                            DashCard(s.admStatTotalOrders,  totOrders.toString(),   "📦", "#d1d5db", animDelay = "0s")
-                            DashCard(s.admStatDelivered,     totDelivered.toString(), "✅", "#10b981", animDelay = "0.07s")
-                            DashCard(s.admStatInTransit,    totShipped.toString(),   "🚚", "#3b82f6", animDelay = "0.14s")
-                            DashCard(s.admStatProcessing,    totProcess.toString(),   "⏳", "#f59e0b", animDelay = "0.21s")
-                        }
-                        Div({ style { property("display", "grid"); property("grid-template-columns", "repeat(4, 1fr)"); property("gap", "14px") } }) {
-                            DashCard(s.admStatGrossProfit,      "\$${totProfit.fmt2()}",                              "💰", "#10b981", animDelay = "0.28s")
-                            DashCard(s.admStatNetProfit,        "\$${totNet.fmt2()}",                                 "📈", "#059669", animDelay = "0.35s")
-                            // Shipping / Ads card with editable ad value
-                            Div({
-                                    style {
-                                        property("background", SURFACE); property("border-radius", "12px")
-                                        property("border", "1px solid $BORDER"); property("padding", "20px 20px 18px")
-                                        property("display", "flex"); property("flex-direction", "column"); property("gap", "10px")
-                                        property("box-shadow", "0 1px 4px rgba(0,0,0,0.05)")
-                                        property("position", "relative"); property("overflow", "hidden")
-                                        property("animation", "adminCardIn 0.45s ease 0.42s both")
-                                    }
-                                }) {
-                                    Div({ style { property("display", "flex"); property("align-items", "flex-start"); property("justify-content", "space-between") } }) {
-                                        Div({ style { property("font-size", "12px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.06em") } }) {
-                                            Text(s.admStatShippingAds)
-                                        }
-                                        Div({
-                                            style {
-                                                property("background", "#ef444418"); property("border-radius", "8px")
-                                                property("width", "34px"); property("height", "34px"); property("display", "flex")
-                                                property("align-items", "center"); property("justify-content", "center"); property("font-size", "17px")
-                                            }
-                                        }) { Text("✈️") }
-                                    }
-                                    if (editingAd) {
-                                        Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "6px") } }) {
-                                            Span({ style { property("font-size", "14px"); property("font-weight", "700"); property("color", TEXT) } }) { Text("\$${totShipCost.fmt2()} /") }
-                                            Input(InputType.Text) {
-                                                value(adInput)
-                                                onInput { adInput = it.value }
-                                                attr("placeholder", "0.00")
-                                                style {
-                                                    property("width", "80px"); property("font-size", "14px"); property("font-weight", "700")
-                                                    property("border", "1px solid #d1d5db"); property("border-radius", "6px")
-                                                    property("background", "rgba(255,255,255,0.07)"); property("color", TEXT)
-                                                    property("padding", "3px 7px"); property("outline", "none"); property("font-family", "inherit")
-                                                }
-                                            }
-                                            Span({
-                                                style {
-                                                    property("cursor", "pointer"); property("font-size", "12px"); property("font-weight", "700")
-                                                    property("color", "white"); property("background", "#d1d5db")
-                                                    property("padding", "3px 10px"); property("border-radius", "6px")
-                                                    property("opacity", if (adSaving) "0.6" else "1")
-                                                }
-                                                onClick {
-                                                    if (!adSaving) {
-                                                        val v = adInput.toDoubleOrNull() ?: 0.0
-                                                        val updated = monthlyAdSpend.value + (filterMonth.value to v)
-                                                        monthlyAdSpend.value = updated
-                                                        adSaving = true
-                                                        MainScope().launch {
-                                                            try { fsSaveConfig(SkuConfig(skuCosts.value, shopName.value, shopLogoUrl.value, skuDeliveryDays.value, updated)) }
-                                                            finally { adSaving = false; editingAd = false }
-                                                        }
-                                                    }
-                                                }
-                                            }) { Text(if (adSaving) "…" else "✓") }
-                                            Span({
-                                                style {
-                                                    property("cursor", "pointer"); property("font-size", "12px"); property("color", SUB)
-                                                    property("padding", "3px 7px"); property("border-radius", "6px"); property("border", "1px solid $BORDER")
-                                                }
-                                                onClick { editingAd = false }
-                                            }) { Text("✕") }
-                                        }
-                                    } else {
-                                        Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px"); property("line-height", "1.2") } }) {
-                                            Div({ style { property("font-size", "18px"); property("font-weight", "800"); property("letter-spacing", "-0.03em"); property("color", TEXT) } }) {
-                                                Text("\$${totShipCost.fmt2()} / \$${totAds.fmt2()}")
-                                            }
-                                            // Pencil icon SVG next to ads value
-                                            Span({
-                                                style {
-                                                    property("cursor", "pointer"); property("display", "flex"); property("align-items", "center")
-                                                    property("color", SUB); property("opacity", "0.7"); property("flex-shrink", "0")
-                                                }
-                                                onClick {
-                                                    adInput = totAds.fmt2()
-                                                    editingAd = true
-                                                }
-                                            }) {
-                                                DomSideEffect {
-                                                    it.innerHTML = """<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>"""
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Div({
-                                        style {
-                                            property("position", "absolute"); property("bottom", "0"); property("left", "0"); property("right", "0")
-                                            property("height", "3px"); property("background", "#ef4444"); property("opacity", "0.6")
-                                        }
-                                    }) {}
-                            }
-                            DashCard(s.admStatTariffProdCost,"\$${totTariff.fmt2()} / \$${totProdCost.fmt2()}",   "🏛️", "#dc2626", valueSize = "18px", animDelay = "0.49s")
-                        }
-
                         // ── New Order Dialog ──────────────────────────────────
                         if (showForm.value) {
                             Div({
@@ -1313,643 +1216,45 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         }
                         }
 
-                        // Loading state
-                        if (isLoading.value) {
-                            Div({
-                                style {
-                                    property("background", SURFACE); property("border-radius", "12px")
-                                    property("border", "1px solid $BORDER"); property("padding", "72px 24px")
-                                    property("text-align", "center")
-                                }
-                            }) {
-                                Div({
-                                    style {
-                                        property("width", "40px"); property("height", "40px")
-                                        property("border", "3px solid rgba(255,255,255,0.12)")
-                                        property("border-top-color", "#d1d5db")
-                                        property("border-radius", "50%")
-                                        property("animation", "adminSpin 0.75s linear infinite")
-                                        property("margin", "0 auto 16px")
-                                    }
-                                }) {}
-                                Div({ style { property("font-size", "14px"); property("color", SUB) } }) { Text(s.admLoadingOrders) }
-                            }
-                        } else if (monthOrders.isEmpty()) {
-                            Div({
-                                style {
-                                    property("background", SURFACE); property("border-radius", "12px")
-                                    property("border", "1px solid $BORDER"); property("padding", "72px 24px")
-                                    property("text-align", "center")
-                                }
-                            }) {
-                                Div({ style { property("font-size", "36px"); property("margin-bottom", "12px") } }) { Text("📭") }
-                                Div({ style { property("font-size", "15px"); property("font-weight", "600"); property("margin-bottom", "4px") } }) { Text(s.admNoOrdersTitle) }
-                                Div({ style { property("font-size", "13px"); property("color", SUB) } }) {
-                                    Text("${s.admNoOrdersBodyPrefix} ${if (filterMonth.value == "all") s.admAllOrders else monthLabel(filterMonth.value, s)}.")
-                                }
-                            }
-                        } else {
-                            // Filter / Sort / Search bar
-                            Div({
-                                style {
-                                    property("background", SURFACE); property("border-radius", "12px")
-                                    property("border", "1px solid $BORDER"); property("padding", "12px 16px")
-                                    property("display", "flex"); property("align-items", "center")
-                                    property("gap", "12px"); property("flex-wrap", "wrap")
-                                    property("box-shadow", "0 2px 8px rgba(0,0,0,0.25)")
-                                }
-                            }) {
-                                // Search
-                                Div({
-                                    style {
-                                        property("display", "flex"); property("align-items", "center"); property("gap", "8px")
-                                        property("flex", "1"); property("min-width", "180px")
-                                        property("background", "rgba(255,255,255,0.07)")
-                                        property("border", "1px solid $BORDER"); property("border-radius", "8px")
-                                        property("padding", "6px 12px")
-                                    }
-                                }) {
-                                    Span({ style { property("font-size", "13px"); property("color", SUB) } }) { Text("🔍") }
-                                    Input(InputType.Text) {
-                                        value(searchQuery); onInput { searchQuery = it.value }
-                                        attr("placeholder", s.admSearchPlaceholder)
-                                        style {
-                                            property("border", "none"); property("outline", "none"); property("background", "transparent")
-                                            property("font-size", "13px"); property("color", TEXT); property("width", "100%")
-                                            property("font-family", "inherit")
-                                        }
-                                    }
-                                    if (searchQuery.isNotEmpty()) {
-                                        Span({
-                                            style { property("cursor", "pointer"); property("color", SUB); property("font-size", "14px"); property("line-height", "1") }
-                                            onClick { searchQuery = "" }
-                                        }) { Text("×") }
+                        // ── Ledger (AhrarWood port, pages/admin/AdminOrdersLedger.kt) ─────
+                        OrdersLedgerSection(
+                            isMobile = isMobileView,
+                            isLoading = isLoading.value,
+                            state = ledgerState,
+                            orders = orders,
+                            monthOrders = monthOrders,
+                            months = availMonths,
+                            filterMonth = filterMonth.value,
+                            onMonthChange = { filterMonth.value = it },
+                            totals = ledgerTotals(orders.value, filterMonth.value, monthOrders, monthlyAdSpend.value),
+                            usdPerEur = shopSettings.usdPerEur,
+                            onEditAds = if (filterMonth.value == "all") null else ({
+                                val current = monthlyAdSpend.value[filterMonth.value] ?: 0.0
+                                val input = window.prompt("${tr("admin_ol_pnl_ads")} · ${monthLabel(filterMonth.value, s)}", current.fmt2())
+                                val amount = input?.replace(",", ".")?.toDoubleOrNull()
+                                if (amount != null && amount >= 0.0) {
+                                    val updated = monthlyAdSpend.value + (filterMonth.value to amount)
+                                    MainScope().launch {
+                                        try {
+                                            fsSaveConfig(SkuConfig(skuCosts.value, shopName.value, shopLogoUrl.value, skuDeliveryDays.value, updated))
+                                            monthlyAdSpend.value = updated
+                                        } catch (e: Throwable) { saveError.value = "${s.admErrSaveFailed}${e.message}" }
                                     }
                                 }
-
-                                // Status filter pills
-                                fun statusLabel(status: String): String = when(status) {
-                                    "All" -> s.admStatusAll
-                                    "Processing" -> s.admStatusProcessing
-                                    "Shipped" -> s.admStatusShipped
-                                    "Delivered" -> s.admStatusDelivered
-                                    else -> status
+                            }),
+                            onDelete = { o ->
+                                MainScope().launch {
+                                    try {
+                                        fsDeleteOrder(o.id)
+                                        orders.value = orders.value.filter { it.id != o.id }
+                                        if (ledgerState.selectedId == o.id) ledgerState.selectedId = null
+                                    } catch (e: Throwable) { saveError.value = "${s.admErrSaveFailed}${e.message}" }
                                 }
-                                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "6px"); property("flex-wrap", "wrap") } }) {
-                                    listOf("All", "Processing", "Shipped", "Delivered").forEach { tab ->
-                                        val active = statusFilter == tab
-                                        val accent = when (tab) {
-                                            "Delivered"  -> "#10b981"
-                                            "Shipped"    -> "#3b82f6"
-                                            "Processing" -> "#f59e0b"
-                                            else         -> "#d1d5db"
-                                        }
-                                        Span({
-                                            style {
-                                                property("padding", "4px 13px"); property("border-radius", "999px")
-                                                property("font-size", "12px"); property("font-weight", if (active) "700" else "500")
-                                                property("cursor", "pointer"); property("user-select", "none")
-                                                property("background", if (active) "${accent}22" else "rgba(255,255,255,0.06)")
-                                                property("color", if (active) accent else SUB)
-                                                property("border", "1px solid ${if (active) accent else BORDER}")
-                                                property("transition", "all 0.15s")
-                                            }
-                                            onClick { statusFilter = tab }
-                                        }) { Text(statusLabel(tab)) }
-                                    }
-                                }
+                            },
+                            onOpenLabel = null,
+                        )
 
-                                // Sort selector
-                                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "7px") } }) {
-                                    Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.05em"); property("white-space", "nowrap") } }) {
-                                        Text(s.admSortBy)
-                                    }
-                                    Select({
-                                        onInput { e -> sortOrder = e.target.asDynamic().value as String }
-                                        style {
-                                            property("border", "1px solid $BORDER"); property("border-radius", "7px")
-                                            property("background", "rgba(255,255,255,0.07)")
-                                            property("color", TEXT); property("font-size", "12px"); property("font-weight", "600")
-                                            property("padding", "5px 10px"); property("cursor", "pointer"); property("font-family", "inherit")
-                                            property("outline", "none")
-                                        }
-                                    }) {
-                                        listOf(
-                                            "date_desc" to s.admSortDateDesc,
-                                            "date_asc"  to s.admSortDateAsc,
-                                            "revenue"   to s.admSortRevenue
-                                        ).forEach { (v, label) ->
-                                            Option(label, { value(v); if (v == sortOrder) attr("selected", "selected") }) { Text(label) }
-                                        }
-                                    }
-                                }
-
-                                // Date range filter
-                                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "6px"); property("flex-wrap", "wrap") } }) {
-                                    Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.05em"); property("white-space", "nowrap") } }) {
-                                        Text(s.admDateFrom)
-                                    }
-                                    Input(InputType.Date) {
-                                        value(dateFrom)
-                                        onInput { dateFrom = it.value }
-                                        style {
-                                            property("border", "1px solid $BORDER"); property("border-radius", "7px")
-                                            property("background", "rgba(255,255,255,0.07)")
-                                            property("color", TEXT); property("font-size", "12px"); property("font-weight", "600")
-                                            property("padding", "5px 8px"); property("cursor", "pointer"); property("font-family", "inherit")
-                                            property("outline", "none")
-                                        }
-                                    }
-                                    Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.05em"); property("white-space", "nowrap") } }) {
-                                        Text(s.admDateTo)
-                                    }
-                                    Input(InputType.Date) {
-                                        value(dateTo)
-                                        onInput { dateTo = it.value }
-                                        style {
-                                            property("border", "1px solid $BORDER"); property("border-radius", "7px")
-                                            property("background", "rgba(255,255,255,0.07)")
-                                            property("color", TEXT); property("font-size", "12px"); property("font-weight", "600")
-                                            property("padding", "5px 8px"); property("cursor", "pointer"); property("font-family", "inherit")
-                                            property("outline", "none")
-                                        }
-                                    }
-                                    if (dateFrom.isNotEmpty() || dateTo.isNotEmpty()) {
-                                        Span({
-                                            style {
-                                                property("cursor", "pointer"); property("color", SUB); property("font-size", "14px")
-                                                property("line-height", "1"); property("padding", "2px 6px")
-                                                property("border-radius", "999px"); property("border", "1px solid $BORDER")
-                                            }
-                                            onClick { dateFrom = ""; dateTo = "" }
-                                        }) { Text("×") }
-                                    }
-                                }
-                            }
-
-                            // Orders table
-                            var tableOpen by remember { mutableStateOf(true) }
-                            Div({
-                                style {
-                                    property("background", SURFACE); property("border-radius", "12px")
-                                    property("border", "1px solid $BORDER"); property("overflow", "hidden")
-                                    property("box-shadow", "0 4px 20px rgba(0,0,0,0.3)")
-                                }
-                            }) {
-                                Div({
-                                    style {
-                                        property("padding", "14px 20px")
-                                        if (tableOpen) property("border-bottom", "1px solid $BORDER")
-                                        property("display", "flex"); property("align-items", "center"); property("justify-content", "space-between")
-                                        property("background", "rgba(255,255,255,0.05)")
-                                        property("cursor", "pointer"); property("user-select", "none")
-                                    }
-                                    onClick { tableOpen = !tableOpen }
-                                }) {
-                                    Div({ style { property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em"); property("text-transform", "uppercase"); property("color", SUB) } }) {
-                                        Text("${s.admAllOrders} — ${if (filterMonth.value == "all") s.admAllOrders else monthLabel(filterMonth.value, s)}")
-                                    }
-                                    Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                                        if (orders.value.isNotEmpty()) {
-                                            Span({
-                                                style {
-                                                    property("font-size", "12px"); property("color", "#ef4444")
-                                                    property("cursor", "pointer"); property("padding", "3px 10px")
-                                                    property("border-radius", "999px"); property("border", "1px solid rgba(239,68,68,0.35)")
-                                                    property("user-select", "none"); property("transition", "background 0.15s")
-                                                }
-                                                onClick { it.stopPropagation(); showClearAllDialog = true }
-                                            }) { Text(s.admClearAll) }
-                                        }
-                                        Div({
-                                            style {
-                                                property("font-size", "12px"); property("color", SUB)
-                                                property("background", "rgba(255,255,255,0.09)")
-                                                property("padding", "3px 10px"); property("border-radius", "999px")
-                                            }
-                                        }) { Text("${displayOrders.size} ${s.admRecordsOf} ${monthOrders.size} ${s.admRecords}") }
-                                        Span({
-                                            style {
-                                                property("font-size", "11px"); property("color", SUB)
-                                                property("transition", "transform 0.2s"); property("display", "inline-block")
-                                                property("transform", if (tableOpen) "rotate(0deg)" else "rotate(-90deg)")
-                                            }
-                                        }) { Text("▼") }
-                                    }
-                                }
-                                if (tableOpen) Div({ style { property("overflow-x", "auto") } }) {
-                                    Table({
-                                        style {
-                                            property("width", "100%"); property("border-collapse", "collapse")
-                                            property("font-size", "13px"); property("min-width", "1100px")
-                                        }
-                                    }) {
-                                        Thead {
-                                            Tr({ style { property("border-bottom", "1px solid $BORDER") } }) {
-                                                listOf(s.admTableDate, s.admTableQty, s.admTableReceiver, s.admTableSku, s.admTableTracking, s.admTableCargo, s.admTableShipDate, s.admTableCountry, s.admTableStatus,
-                                                    s.admTableProfit, s.admTableShipCost, s.admTableTariff, s.admTableProdCost, s.admTableNetProfit, "").forEach { h ->
-                                                    Th({
-                                                        style {
-                                                            property("padding", "11px 16px"); property("text-align", "left")
-                                                            property("font-size", "11px"); property("font-weight", "700")
-                                                            property("text-transform", "uppercase"); property("letter-spacing", "0.06em")
-                                                            property("color", SUB); property("white-space", "nowrap")
-                                                        }
-                                                    }) { Text(h) }
-                                                }
-                                            }
-                                        }
-                                        Tbody {
-                                            if (displayOrders.isEmpty()) {
-                                                Tr {
-                                                    Td({
-                                                        attr("colspan", "14")
-                                                        style {
-                                                            property("padding", "48px 24px"); property("text-align", "center")
-                                                            property("color", SUB); property("font-size", "13px")
-                                                        }
-                                                    }) { Text(s.admNoMatchFilters) }
-                                                }
-                                            }
-                                            displayOrders.forEachIndexed { idx, o ->
-                                                val isEditing = o.id == editingId.value
-                                                val isRecentlySaved = o.id == recentlySavedId.value
-                                                val isDeleting = o.id == deletingId.value
-                                                val rowDelay = "${(idx * 0.04).coerceAtMost(0.4)}s"
-                                                Tr({
-                                                    style {
-                                                        property("border-bottom", "1px solid $BORDER")
-                                                        if (isEditing)
-                                                            property("background", "rgba(255,255,255,0.06)")
-                                                        if (isDeleting)
-                                                            property("animation", "adminRowOut 0.35s ease forwards")
-                                                        else if (isRecentlySaved)
-                                                            property("animation", "adminSavedFlash 1.5s ease forwards")
-                                                        else
-                                                            property("animation", "adminRowIn 0.3s ease $rowDelay both")
-                                                    }
-                                                }) {
-                                                    TCell(o.orderDate, muted = true)
-                                                    TCell(o.orderQuantity.toString())
-                                                    TCell(o.receiverName, bold = true)
-                                                    TCell(o.sku.ifEmpty { "—" }, mono = true)
-
-                                                    // Tracking
-                                                    if (isEditing) {
-                                                        Td({ style { property("padding", "8px 12px"); property("white-space", "nowrap") } }) {
-                                                            Input(InputType.Text) {
-                                                                value(editTracking); onInput { editTracking = it.value }
-                                                                attr("placeholder", s.admEditPlaceholderTracking)
-                                                                inlineEditStyle()
-                                                            }
-                                                        }
-                                                    } else if (o.trackingNumber.isEmpty()) {
-                                                        TCell("—", muted = true)
-                                                    } else {
-                                                        Td({ style { property("padding", "11px 16px"); property("white-space", "nowrap") } }) {
-                                                            val trackUrl = when (o.cargoCompany) {
-                                                                "FedEx"       -> "https://www.fedex.com/fedextrack/?trknbr=${o.trackingNumber}"
-                                                                "Shipentegra" -> "https://track.shipentegra.com/?trackno=${o.trackingNumber}"
-                                                                else          -> "https://www.ups.com/track?loc=tr_TR&tracknum=${o.trackingNumber}"
-                                                            }
-                                                            A(
-                                                                href = trackUrl,
-                                                                attrs = {
-                                                                    attr("target", "_blank")
-                                                                    attr("rel", "noopener noreferrer")
-                                                                    style {
-                                                                        property("color", "#d1d5db"); property("font-family", "ui-monospace, monospace")
-                                                                        property("font-size", "13px"); property("text-decoration", "none")
-                                                                        property("font-weight", "500"); property("cursor", "pointer")
-                                                                    }
-                                                                }
-                                                            ) { Text(o.trackingNumber) }
-                                                        }
-                                                    }
-
-                                                    // Cargo Company
-                                                    if (isEditing) {
-                                                        Td({ style { property("padding", "8px 12px"); property("white-space", "nowrap") } }) {
-                                                            Select({
-                                                                onInput { e -> editCargoCompany = e.target.asDynamic().value as String }
-                                                            }) {
-                                                                Option("", { value(""); if (editCargoCompany.isEmpty()) attr("selected", "selected") }) { Text("—") }
-                                                                listOf("UPS", "FedEx", "Shipentegra").forEach { c ->
-                                                                    Option(c, { value(c); if (c == editCargoCompany) attr("selected", "selected") }) { Text(c) }
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        Td({ style { property("padding", "8px 16px"); property("white-space", "nowrap") } }) {
-                                                            when (o.cargoCompany) {
-                                                                "UPS"   -> Img(src = "/ups.png") {
-                                                                    attr("alt", "UPS")
-                                                                    style { property("height", "20px"); property("width", "auto"); property("object-fit", "contain"); property("vertical-align", "middle") }
-                                                                }
-                                                                "FedEx" -> Img(src = "/fedex.png") {
-                                                                    attr("alt", "FedEx")
-                                                                    style { property("height", "18px"); property("width", "auto"); property("object-fit", "contain"); property("vertical-align", "middle") }
-                                                                }
-                                                                "Shipentegra" -> Img(src = "/shipentegra.jpg") {
-                                                                    attr("alt", "Shipentegra")
-                                                                    style { property("height", "20px"); property("width", "auto"); property("object-fit", "contain"); property("vertical-align", "middle") }
-                                                                }
-                                                                else    -> Span({ style { property("color", "#6b7280"); property("font-size", "13px") } }) { Text("—") }
-                                                            }
-                                                        }
-                                                    }
-
-                                                    // Ship Date
-                                                    if (isEditing) {
-                                                        Td({ style { property("padding", "8px 12px"); property("white-space", "nowrap") } }) {
-                                                            Input(InputType.Date) {
-                                                                value(editShipDate); onInput { editShipDate = it.value }
-                                                                inlineEditStyle()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        TCell(if (o.shippingDate.isEmpty()) "—" else normalizeCsvDate(o.shippingDate), muted = true)
-                                                    }
-
-                                                    // Country flag
-                                                    Td({ style { property("padding", "8px 16px"); property("white-space", "nowrap") } }) {
-                                                        val flag = when (o.country) {
-                                                            "US", "USA" -> "🇺🇸"
-                                                            "UK"        -> "🇬🇧"
-                                                            "EU"        -> "🇪🇺"
-                                                            "Canada"    -> "🇨🇦"
-                                                            else        -> "🌍"
-                                                        }
-                                                        var flagHovered by remember { mutableStateOf(false) }
-                                                        Div({ style { property("position", "relative"); property("display", "inline-flex") } }) {
-                                                            Span({
-                                                                style {
-                                                                    property("font-size", "18px"); property("cursor", "default")
-                                                                    property("line-height", "1"); property("user-select", "none")
-                                                                }
-                                                                onMouseEnter { flagHovered = true }
-                                                                onMouseLeave { flagHovered = false }
-                                                            }) { Text(flag) }
-                                                            if (flagHovered) {
-                                                                Span({
-                                                                    style {
-                                                                        property("position", "absolute"); property("bottom", "calc(100% + 5px)"); property("left", "50%")
-                                                                        property("transform", "translateX(-50%)"); property("background", "rgba(0,0,0,0.78)")
-                                                                        property("color", "white"); property("border-radius", "5px"); property("padding", "3px 8px")
-                                                                        property("font-size", "11px"); property("font-weight", "600"); property("white-space", "nowrap")
-                                                                        property("pointer-events", "none"); property("z-index", "20")
-                                                                    }
-                                                                }) { Text(o.country.ifEmpty { "Other" }) }
-                                                            }
-                                                        }
-                                                    }
-
-                                                    // Status
-                                                    if (isEditing) {
-                                                        Td({ style { property("padding", "8px 12px"); property("white-space", "nowrap") } }) {
-                                                            Select({
-                                                                onInput { e -> editStatus = e.target.asDynamic().value as String }
-                                                            }) {
-                                                                listOf("Processing", "Shipped", "Delivered").forEach { s ->
-                                                                    Option(s, { value(s); if (s == editStatus) attr("selected", "selected") }) { Text(s) }
-                                                                }
-                                                            }
-                                                        }
-                                                    } else {
-                                                        Td({ style { property("padding", "11px 16px"); property("white-space", "nowrap") } }) {
-                                                            val (sbg, sfg) = when (o.status) {
-                                                                "Delivered" -> "rgba(16,185,129,0.12)" to "#059669"
-                                                                "Shipped"   -> "rgba(59,130,246,0.12)"  to "#2563eb"
-                                                                else        -> "rgba(245,158,11,0.12)"  to "#d97706"
-                                                            }
-                                                            Span({
-                                                                style {
-                                                                    property("padding", "3px 10px"); property("border-radius", "999px")
-                                                                    property("font-size", "11px"); property("font-weight", "700")
-                                                                    property("background", sbg); property("color", sfg)
-                                                                    property("letter-spacing", "0.02em")
-                                                                }
-                                                            }) { Text(o.status) }
-                                                        }
-                                                    }
-
-                                                    TCell("\$${o.profit.fmt2()}", green = true)
-
-                                                    // Ship Cost (editable)
-                                                    if (isEditing) {
-                                                        Td({ style { property("padding", "8px 12px"); property("white-space", "nowrap") } }) {
-                                                            Input(InputType.Text) {
-                                                                value(editShipCost); onInput { editShipCost = it.value }
-                                                                attr("placeholder", "0.00"); attr("inputmode", "decimal")
-                                                                inlineEditStyle()
-                                                            }
-                                                        }
-                                                    } else {
-                                                        TCell("\$${o.shippingCost.fmt2()}")
-                                                    }
-
-                                                    TCell("\$${o.tariffCost.fmt2()}")
-                                                    TCell("\$${o.productCost.fmt2()}")
-                                                    Td({ style { property("padding", "11px 16px"); property("white-space", "nowrap") } }) {
-                                                        val netColor = if (o.netProfit >= 0) "#10b981" else "#ef4444"
-                                                        Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "5px") } }) {
-                                                            Span({ style { property("color", netColor) } }) { Text("\$${o.netProfit.fmt2()}") }
-                                                            if (o.status == "Shipped" || o.status == "Delivered") {
-                                                                val warn = o.shippingCost > o.netProfit
-                                                                val tooltipText = if (warn) "Shipping > Net Profit" else "Net Profit > Shipping"
-                                                                Span({
-                                                                    style {
-                                                                        property("position", "relative")
-                                                                        property("font-size", "12px"); property("line-height", "1")
-                                                                        property("color", if (warn) "#ef4444" else "#f59e0b")
-                                                                        property("cursor", "default"); property("display", "inline-flex")
-                                                                        property("align-items", "center")
-                                                                    }
-                                                                    onMouseEnter { arrowTooltipId = o.id }
-                                                                    onMouseLeave { arrowTooltipId = null }
-                                                                }) {
-                                                                    Text(if (warn) "▼" else "▲")
-                                                                    if (arrowTooltipId == o.id) {
-                                                                        Span({
-                                                                            style {
-                                                                                property("position", "absolute")
-                                                                                property("bottom", "calc(100% + 6px)")
-                                                                                property("left", "50%")
-                                                                                property("transform", "translateX(-50%)")
-                                                                                property("background", "#1a1a2e")
-                                                                                property("color", TEXT)
-                                                                                property("font-size", "11px"); property("font-weight", "600")
-                                                                                property("white-space", "nowrap")
-                                                                                property("padding", "4px 9px"); property("border-radius", "6px")
-                                                                                property("border", "1px solid $BORDER")
-                                                                                property("pointer-events", "none")
-                                                                                property("z-index", "9999")
-                                                                            }
-                                                                        }) { Text(tooltipText) }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-
-                                                    // Action cell
-                                                    Td({ style { property("padding", "8px 16px"); property("white-space", "nowrap") } }) {
-                                                        if (isEditing) {
-                                                            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "6px") } }) {
-                                                                Button({
-                                                                    style {
-                                                                        property("background", if (isSavingEdit) "#6b7280" else "#10b981")
-                                                                        property("color", "white"); property("border", "none"); property("border-radius", "6px")
-                                                                        property("padding", "5px 12px"); property("font-size", "12px"); property("font-weight", "600")
-                                                                        property("cursor", if (isSavingEdit) "not-allowed" else "pointer")
-                                                                        property("font-family", "inherit")
-                                                                    }
-                                                                    onClick {
-                                                                        if (isSavingEdit) return@onClick
-                                                                        val newShipCost  = editShipCost.toDoubleOrNull() ?: o.shippingCost
-                                                                        val newNetProfit = o.profit - newShipCost - o.tariffCost - o.productCost
-                                                                        val updated = o.copy(
-                                                                            trackingNumber = editTracking,
-                                                                            shippingDate   = normalizeCsvDate(editShipDate.trim()),
-                                                                            status         = editStatus,
-                                                                            shippingCost   = newShipCost,
-                                                                            netProfit      = newNetProfit,
-                                                                            cargoCompany   = editCargoCompany
-                                                                        )
-                                                                        isSavingEdit = true; saveError.value = ""
-                                                                        MainScope().launch {
-                                                                            try {
-                                                                                fsUpdateOrder(updated)
-                                                                                orders.value = orders.value.map { if (it.id == updated.id) updated else it }
-                                                                                editingId.value = null
-                                                                                recentlySavedId.value = updated.id
-                                                                                window.setTimeout({ recentlySavedId.value = null }, 1500)
-                                                                            } catch (e: Throwable) {
-                                                                                saveError.value = "${s.admErrUpdateOrder}${e.message}"
-                                                                            } finally {
-                                                                                isSavingEdit = false
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }) { Text(if (isSavingEdit) "…" else s.admSaveEdit) }
-                                                                Button({
-                                                                    style {
-                                                                        property("background", "transparent"); property("color", SUB)
-                                                                        property("border", "1px solid $BORDER"); property("border-radius", "6px")
-                                                                        property("padding", "5px 10px"); property("font-size", "12px"); property("font-weight", "500")
-                                                                        property("cursor", "pointer"); property("font-family", "inherit")
-                                                                    }
-                                                                    onClick { editingId.value = null }
-                                                                }) { Text(s.admCancelEdit) }
-                                                            }
-                                                        } else {
-                                                            var editHovered   by remember { mutableStateOf(false) }
-                                                            var cloneHovered  by remember { mutableStateOf(false) }
-                                                            var deleteHovered by remember { mutableStateOf(false) }
-                                                            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                                                                // Edit
-                                                                Div({ style { property("position", "relative"); property("display", "inline-flex") } }) {
-                                                                    Span({
-                                                                        style {
-                                                                            property("cursor", "pointer"); property("font-size", "15px")
-                                                                            property("opacity", if (editHovered) "1" else "0.5")
-                                                                            property("user-select", "none"); property("transition", "opacity 0.15s")
-                                                                        }
-                                                                        onMouseEnter { editHovered = true }
-                                                                        onMouseLeave { editHovered = false }
-                                                                        onClick {
-                                                                            editingId.value  = o.id
-                                                                            editTracking     = o.trackingNumber
-                                                                            editShipDate     = o.shippingDate
-                                                                            editStatus       = o.status
-                                                                            editShipCost     = o.shippingCost.fmt2()
-                                                                            editCargoCompany = o.cargoCompany
-                                                                        }
-                                                                    }) { Text("✏️") }
-                                                                    if (editHovered) {
-                                                                        Span({ style {
-                                                                            property("position", "absolute"); property("bottom", "calc(100% + 4px)"); property("left", "50%")
-                                                                            property("transform", "translateX(-50%)"); property("background", "rgba(0,0,0,0.75)")
-                                                                            property("color", "white"); property("border-radius", "4px"); property("padding", "2px 7px")
-                                                                            property("font-size", "11px"); property("white-space", "nowrap"); property("pointer-events", "none")
-                                                                            property("z-index", "10"); property("font-weight", "500")
-                                                                        } }) { Text(s.admEditTooltip) }
-                                                                    }
-                                                                }
-                                                                // Clone
-                                                                Div({ style { property("position", "relative"); property("display", "inline-flex") } }) {
-                                                                    Span({
-                                                                        style {
-                                                                            property("cursor", "pointer"); property("font-size", "15px")
-                                                                            property("opacity", if (cloneHovered) "1" else "0.5")
-                                                                            property("user-select", "none"); property("transition", "opacity 0.15s")
-                                                                        }
-                                                                        onMouseEnter { cloneHovered = true }
-                                                                        onMouseLeave { cloneHovered = false }
-                                                                        onClick {
-                                                                            fDate      = normalizeCsvDate(o.orderDate).split("/").let { p -> if (p.size == 3) "20${p[2]}-${p[0]}-${p[1]}" else "" }
-                                                                            fQty       = o.orderQuantity.toString()
-                                                                            fName      = o.receiverName
-                                                                            fTracking  = o.trackingNumber
-                                                                            fShipDate  = o.shippingDate
-                                                                            fCountry   = o.country
-                                                                            fCustomVal = o.customValue.fmt2()
-                                                                            fProfit    = o.profit.fmt2()
-                                                                            fShipCost  = o.shippingCost.fmt2()
-                                                                            fProdCost  = o.productCost.fmt2()
-                                                                            fSku          = o.sku
-                                                                            fStatus       = o.status
-                                                                            fCargoCompany = o.cargoCompany
-                                                                            formError     = ""
-                                                                            showForm.value = true
-                                                                            window.scrollTo(0.0, 0.0)
-                                                                        }
-                                                                    }) { Text("📋") }
-                                                                    if (cloneHovered) {
-                                                                        Span({ style {
-                                                                            property("position", "absolute"); property("bottom", "calc(100% + 4px)"); property("left", "50%")
-                                                                            property("transform", "translateX(-50%)"); property("background", "rgba(0,0,0,0.75)")
-                                                                            property("color", "white"); property("border-radius", "4px"); property("padding", "2px 7px")
-                                                                            property("font-size", "11px"); property("white-space", "nowrap"); property("pointer-events", "none")
-                                                                            property("z-index", "10"); property("font-weight", "500")
-                                                                        } }) { Text(s.admCloneTooltip) }
-                                                                    }
-                                                                }
-                                                                // Delete
-                                                                Div({ style { property("position", "relative"); property("display", "inline-flex") } }) {
-                                                                    Span({
-                                                                        style {
-                                                                            property("color", "#ef4444"); property("cursor", "pointer")
-                                                                            property("font-size", "20px"); property("user-select", "none")
-                                                                            property("opacity", if (deleteHovered) "1" else "0.5")
-                                                                            property("font-weight", "300"); property("transition", "opacity 0.15s")
-                                                                        }
-                                                                        onMouseEnter { deleteHovered = true }
-                                                                        onMouseLeave { deleteHovered = false }
-                                                                        onClick {
-                                                                            pendingDeleteId.value = o.id
-                                                                        }
-                                                                    }) { Text("×") }
-                                                                    if (deleteHovered) {
-                                                                        Span({ style {
-                                                                            property("position", "absolute"); property("bottom", "calc(100% + 4px)"); property("left", "50%")
-                                                                            property("transform", "translateX(-50%)"); property("background", "rgba(0,0,0,0.75)")
-                                                                            property("color", "white"); property("border-radius", "4px"); property("padding", "2px 7px")
-                                                                            property("font-size", "11px"); property("white-space", "nowrap"); property("pointer-events", "none")
-                                                                            property("z-index", "10"); property("font-weight", "500")
-                                                                        } }) { Text(s.admDeleteTooltip) }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
+                        if (!isLoading.value && monthOrders.isNotEmpty()) {
                             DistributionChart(monthOrders, orders.value, monthlyAdSpend.value, filterMonth.value)
                             AnalyticsView(monthOrders)
                             YearlyRevenueBreakdown(orders.value, monthlyAdSpend.value)
