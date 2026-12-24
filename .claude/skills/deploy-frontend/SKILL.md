@@ -44,6 +44,9 @@ PW=<scratchpad>/pw
 mkdir -p $PW/chromium-1124
 ln -sfn /opt/pw-browsers/chromium-1243/chrome-linux64 $PW/chromium-1124/chrome-linux
 touch $PW/chromium-1124/INSTALLATION_COMPLETE $PW/chromium-1124/DEPENDENCIES_VALIDATED
+# it may also try to fetch FFMPEG (video only, never used by the export) — give it a stub:
+mkdir -p $PW/ffmpeg-1009 && printf '#!/bin/sh\nexit 0\n' > $PW/ffmpeg-1009/ffmpeg-linux && chmod +x $PW/ffmpeg-1009/ffmpeg-linux
+touch $PW/ffmpeg-1009/INSTALLATION_COMPLETE $PW/ffmpeg-1009/DEPENDENCIES_VALIDATED
 export PLAYWRIGHT_BROWSERS_PATH=$PW PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 ```
 

@@ -89,10 +89,13 @@ private fun daysSinceExclSunday(shipDate: String): Int {
     return count
 }
 
-internal fun loadCustomsDismissed(): Set<String> =
-    localStorage.getItem("$DISMISSED_KEY:${currentUid()}")?.split("\n")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+// Rendered once before auth settles, so no uid yet means "nothing hidden" rather than a crash.
+private fun dismissedKey(): String? = runCatching { "$DISMISSED_KEY:${currentUid()}" }.getOrNull()
 
-private fun saveDismissed(s: Set<String>) = localStorage.setItem("$DISMISSED_KEY:${currentUid()}", s.joinToString("\n"))
+internal fun loadCustomsDismissed(): Set<String> =
+    dismissedKey()?.let { localStorage.getItem(it) }?.split("\n")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+private fun saveDismissed(s: Set<String>) { dismissedKey()?.let { localStorage.setItem(it, s.joinToString("\n")) } }
 
 private fun enc(s: String): String = js("encodeURIComponent(s)") as String
 

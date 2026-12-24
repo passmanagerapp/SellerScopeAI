@@ -1097,4 +1097,6 @@
     <string name="admin_tsca_fedex_hint">The FedEx waybill number, not the ShipEntegra tracking number.</string>
     <string name="admin_tsca_fedex_label">FedEx tracking number</string>
     <string name="admin_tsca_title">TSCA certificate</string>
+    <string name="admin_integrations_gmail_err_invalid">Gmail rejected this address / app password. Use an app password, not your normal password.</string>
+    <string name="admin_integrations_gmail_err_upstream">Gmail could not be reached right now. Nothing was saved — try again in a minute.</string>
 </resources>

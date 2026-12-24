@@ -1,6 +1,8 @@
 package com.orderpanel.api
 
 import com.varabyte.kobweb.api.Api
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.varabyte.kobweb.api.ApiContext
 import com.varabyte.kobweb.api.http.HttpMethod
 import com.varabyte.kobweb.api.http.readBodyText
@@ -13,7 +15,7 @@ private const val MAX_FIELD_LENGTH = 512
  * Body, one of:
  *  - `{"integration":"shipentegra","clientId":"…","clientSecret":"…"}` — checked against ShipEntegra's
  *    `/auth/token` first; only a pair ShipEntegra accepts is stored.
- *  - `{"integration":"gmail","user":"…@gmail.com","appPassword":"…"}` — stored as given (used from phase 4).
+ *  - `{"integration":"gmail","user":"…@gmail.com","appPassword":"…"}` — checked with an IMAP login first.
  *
  * Answers 200 `{"ok":true}`, 400 `invalid_request`, 422 `invalid_credentials`, or 502 `upstream_unavailable`
  * (ShipEntegra unreachable / rate-limited — nothing stored).
@@ -47,6 +49,16 @@ suspend fun integrationsSave(ctx: ApiContext) {
             if (gmailUser == null || appPassword == null || !gmailUser.contains('@')) {
                 return ctx.respondJson(400, """{"error":"invalid_request"}""")
             }
+            // Checked with a real IMAP login first, like ShipEntegra's pair: only a login Gmail accepts is stored.
+            val loginOk = try {
+                withContext(Dispatchers.IO) { ImapClient("imap.gmail.com", 993, gmailUser, appPassword).use { it.login() } }
+                true
+            } catch (e: IllegalArgumentException) {
+                false // ImapClient.login(): Gmail refused the address / app password
+            } catch (e: Exception) {
+                return ctx.respondJson(502, """{"error":"upstream_unavailable"}""")
+            }
+            if (!loginOk) return ctx.respondJson(422, """{"error":"invalid_credentials"}""")
             UserIntegrations.saveGmail(user.uid, UserIntegrations.GmailCredentials(gmailUser, appPassword))
             ctx.respondJson(200, """{"ok":true}""")
         }

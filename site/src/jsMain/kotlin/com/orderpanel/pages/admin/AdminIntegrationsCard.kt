@@ -46,10 +46,10 @@ private val GMAIL_SPEC = IntegrationSpec(
 )
 
 /** User-facing message for a failed integrations call. */
-private fun integrationError(res: ServerResponse): String = when {
+private fun integrationError(res: ServerResponse, gmail: Boolean = false): String = when {
     res.status == 0 || res.status == 404 -> tr("admin_integrations_err_network")
-    res.errorCode == "invalid_credentials" -> tr("admin_integrations_err_invalid")
-    res.errorCode == "upstream_unavailable" -> tr("admin_integrations_err_upstream")
+    res.errorCode == "invalid_credentials" -> tr(if (gmail) "admin_integrations_gmail_err_invalid" else "admin_integrations_err_invalid")
+    res.errorCode == "upstream_unavailable" -> tr(if (gmail) "admin_integrations_gmail_err_upstream" else "admin_integrations_err_upstream")
     res.errorCode == "server_not_configured" -> tr("admin_integrations_err_server")
     res.status == 401 -> tr("admin_integrations_err_auth")
     else -> "${tr("admin_integrations_err_server")} (HTTP ${res.status})"
@@ -104,7 +104,7 @@ private fun IntegrationConnectionCard(spec: IntegrationSpec) {
                 message = tr("admin_integrations_saved"); messageIsError = false
                 reload()
             } else {
-                message = integrationError(res); messageIsError = true
+                message = integrationError(res, spec.id == "gmail"); messageIsError = true
             }
             busy = false
         }
@@ -116,7 +116,7 @@ private fun IntegrationConnectionCard(spec: IntegrationSpec) {
         scope.launch {
             val res = serverCall("integrations-delete", "POST", """{"integration":"${spec.id}"}""")
             if (res.ok) { message = tr("admin_integrations_disconnected_msg"); messageIsError = false; reload() }
-            else { message = integrationError(res); messageIsError = true }
+            else { message = integrationError(res, spec.id == "gmail"); messageIsError = true }
             busy = false
         }
     }

@@ -1098,4 +1098,6 @@
     <string name="admin_tsca_fedex_hint">FedEx waybill numarası; ShipEntegra takip numarası değil.</string>
     <string name="admin_tsca_fedex_label">FedEx takip numarası</string>
     <string name="admin_tsca_title">TSCA belgesi</string>
+    <string name="admin_integrations_gmail_err_invalid">Gmail bu adresi / uygulama şifresini reddetti. Normal şifrenizi değil, uygulama şifresini kullanın.</string>
+    <string name="admin_integrations_gmail_err_upstream">Şu an Gmail&apos;e ulaşılamıyor. Hiçbir şey kaydedilmedi — bir dakika sonra tekrar deneyin.</string>
 </resources>
