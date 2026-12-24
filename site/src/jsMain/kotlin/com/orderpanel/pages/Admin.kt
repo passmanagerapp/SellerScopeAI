@@ -172,6 +172,8 @@ private fun AdminDashboard(onLogout: () -> Unit) {
     var nowMs by remember { mutableStateOf(Date().getTime()) }
     var shipEntegraConnected by remember { mutableStateOf<Boolean?>(null) }
     var ordersReloadTick by remember { mutableStateOf(0) }
+    var labelPicked by remember { mutableStateOf<List<AdminOrder>?>(null) }
+    var showShippingCalc by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(60_000); nowMs = Date().getTime() }
     }
@@ -937,8 +939,11 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                             nowMs = nowMs,
                             isLoading = isLoading.value,
                             orders = orders.value,
-                            onOpenLabels = null,
-                            onShippingCalc = null,
+                            onOpenLabels = { ids ->
+                                labelPicked = orders.value.filter { it.id in ids && it.source == "api" && it.labelCarrier.isEmpty() }
+                                    .sortedBy { orderDateSortKey(it.orderDate) }
+                            },
+                            onShippingCalc = { showShippingCalc = true },
                             onSelectOrder = { o ->
                                 if (orderMonthKey(o.orderDate) != filterMonth.value) filterMonth.value = orderMonthKey(o.orderDate) ?: filterMonth.value
                                 openInLedger(ledgerState, o.id)
@@ -1279,8 +1284,22 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                     } catch (e: Throwable) { saveError.value = "${s.admErrSaveFailed}${e.message}" }
                                 }
                             },
-                            onOpenLabel = null,
+                            onOpenLabel = { o -> labelPicked = listOf(o) },
                         )
+
+                        labelPicked?.let { picked ->
+                            CreateLabelDialog(
+                                picked = picked,
+                                orders = orders,
+                                settings = shopSettings,
+                                onSettingsChanged = { next ->
+                                    shopSettings = next
+                                    MainScope().launch { try { fsSaveShopSettings(next) } catch (e: Throwable) { console.error("settings save: ${e.message}") } }
+                                },
+                                onClose = { labelPicked = null },
+                            )
+                        }
+                        if (showShippingCalc) ShippingCalculatorDialog { showShippingCalc = false }
 
                         if (!isLoading.value && monthOrders.isNotEmpty()) {
                             DistributionChart(monthOrders, orders.value, monthlyAdSpend.value, filterMonth.value)

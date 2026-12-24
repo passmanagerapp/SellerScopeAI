@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import com.orderpanel.api.ServerResponse
 import com.orderpanel.api.serverCall
 import com.orderpanel.crypto.decrypt
+import com.orderpanel.crypto.encrypt
 import com.orderpanel.strings.tr
 import kotlinx.serialization.Serializable
 
@@ -44,6 +45,12 @@ internal suspend fun fsLoadShopSettings(): ShopSettings = try {
     if (!doc.exists) ShopSettings()
     else coder.decodeFromString(ShopSettings.serializer(), decrypt(doc.data(EncryptedPayload.serializer()).enc, currentUid()))
 } catch (_: Throwable) { ShopSettings() }
+
+internal suspend fun fsSaveShopSettings(settings: ShopSettings) {
+    val enc = encrypt(coder.encodeToString(ShopSettings.serializer(), settings), currentUid())
+    db.collection("users").document(currentUid()).collection(FS_CONFIG_COL).document("settings")
+        .set(EncryptedPayload.serializer(), EncryptedPayload(enc))
+}
 
 private fun statusRank(s: String) = when (s) { "Delivered" -> 2; "Shipped" -> 1; else -> 0 }
 

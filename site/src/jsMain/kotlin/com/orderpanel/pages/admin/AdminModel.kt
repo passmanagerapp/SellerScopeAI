@@ -113,6 +113,13 @@ data class ShopSettings(
     val regulatoryFeePct: Double = 1.67,   // % of subtotal
     val usTariffPct: Double = 10.0,        // % of declared value, US orders, until real charges arrive
     val usdPerEur: Double = 0.0,           // 1 EUR = X USD — converts EUR customs charges; 0 = leave as-is
+    // ── Create Label defaults (AhrarWood hard-coded these for its own products) ──
+    val labelContent: String = "",         // customs content description, e.g. "wooden bookstand"
+    val labelGtip: String = "",            // HS / GTIP tariff code sent on every label item
+    val iossEu: String = "",               // IOSS number for EU destinations (e.g. the marketplace's)
+    val iossUk: String = "",               // UK VAT number
+    val iossSg: String = "",               // Singapore GST number
+    val skuKgDesi: Map<String, Double> = emptyMap(), // billable kg/desi of one piece, per SKU
 )
 
 /**
