@@ -175,6 +175,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
     var labelPicked by remember { mutableStateOf<List<AdminOrder>?>(null) }
     var showShippingCalc by remember { mutableStateOf(false) }
     val replacements = remember { mutableStateOf<List<ReplacementEntry>>(emptyList()) }
+    val damagedComps = remember { mutableStateOf<List<DamagedCompensation>>(emptyList()) }
     var trackingData by remember { mutableStateOf<ShipmentData?>(null) }
     var trackingName by remember { mutableStateOf("") }
     var trackingError by remember { mutableStateOf("") }
@@ -232,6 +233,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         shopSettings      = fsLoadShopSettings()
                         activeShopSettings = shopSettings
                         replacements.value = fsLoadReplacements()
+                        damagedComps.value = fsLoadDamagedComps()
                         shipEntegraConnected = serverCall("integrations-status").let { r ->
                             if (r.ok) runCatching { JSON.parse<dynamic>(r.body).shipEntegra.connected as Boolean }.getOrNull() else null
                         }
@@ -720,6 +722,8 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                 listOf(
                     "orders"   to ("📦" to s.admNavOrders),
                     "returns"  to ("↩️" to tr("admin_nav_returns")),
+                    "expenses" to ("🧾" to tr("admin_nav_expenses")),
+                    "damage"   to ("📦" to tr("admin_nav_damaged")),
                     "shipment" to ("🚚" to s.admNavShipment),
                     "history"  to ("📊" to s.admNavHistory),
                     "loss"     to ("📉" to s.admNavLoss),
@@ -790,6 +794,18 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         )
                     }
                     TrackingResultModal(trackingName, trackingData, trackingError) { trackingData = null; trackingError = "" }
+                } else if (currentTab == "expenses") {
+                    MonthlyExpensesTab(
+                        shopSettings.usdTryRate,
+                        onRateSave = { r ->
+                            val next = shopSettings.copy(usdTryRate = r)
+                            fsSaveShopSettings(next)
+                            shopSettings = next; activeShopSettings = next
+                        },
+                        true, P.surface, P.border, P.text, P.sub, P.input,
+                    )
+                } else if (currentTab == "damage") {
+                    DamagedCompensationTab(damagedComps, skuCosts.value.keys.sorted(), true, P.surface, P.border, P.text, P.sub, P.input)
                 } else if (currentTab == "loss") {
                     LossTab(losses, skuCosts.value)
                 } else {
@@ -1600,6 +1616,7 @@ private fun AppInfoTab(
 
         // ── ShipEntegra connection (per-user credentials, server-side) ────
         ShipEntegraConnectionCard()
+        GmailConnectionCard()
 
         // ── Shop Profile card ─────────────────────────────────────────────
         Div({

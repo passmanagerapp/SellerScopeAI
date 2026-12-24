@@ -10,16 +10,40 @@ import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.*
 
-private data class ShipEntegraStatus(val connected: Boolean, val clientIdHint: String, val updatedAt: String)
+private data class IntegrationStatus(val connected: Boolean, val hint: String, val updatedAt: String)
 
-private fun parseShipEntegraStatus(res: ServerResponse): ShipEntegraStatus? = runCatching {
-    val se = JSON.parse<dynamic>(res.body).shipEntegra
-    ShipEntegraStatus(
+/** One integration's entry in `/api/integrations-status`; [hintField] is what the card shows (masked id / address). */
+private fun parseStatus(res: ServerResponse, key: String, hintField: String): IntegrationStatus? = runCatching {
+    val se = JSON.parse<dynamic>(res.body)[key]
+    IntegrationStatus(
         connected = se.connected as Boolean,
-        clientIdHint = (se.clientIdHint as? String) ?: "",
+        hint = (se[hintField] as? String) ?: "",
         updatedAt = (se.updatedAt as? String) ?: "",
     )
 }.getOrNull()
+
+/** What differs between the two connection cards. */
+private class IntegrationSpec(
+    val id: String,            // "shipentegra" | "gmail" — the server's integration name
+    val statusKey: String,     // key in /api/integrations-status
+    val hintField: String,
+    val titleKey: String,
+    val descKey: String,
+    val firstLabelKey: String,
+    val firstField: String,    // JSON field names for integrations-save
+    val secretLabelKey: String,
+    val secretField: String,
+)
+
+private val SHIPENTEGRA_SPEC = IntegrationSpec(
+    "shipentegra", "shipEntegra", "clientIdHint", "admin_integrations_shipentegra_title", "admin_integrations_shipentegra_desc",
+    "admin_integrations_client_id", "clientId", "admin_integrations_client_secret", "clientSecret",
+)
+
+private val GMAIL_SPEC = IntegrationSpec(
+    "gmail", "gmail", "user", "admin_integrations_gmail_title", "admin_integrations_gmail_desc",
+    "admin_integrations_gmail_user", "user", "admin_integrations_gmail_password", "appPassword",
+)
 
 /** User-facing message for a failed integrations call. */
 private fun integrationError(res: ServerResponse): String = when {
@@ -37,9 +61,19 @@ private fun integrationError(res: ServerResponse): String = when {
  * never read back into the browser — the card only shows a masked client id.
  */
 @Composable
-fun ShipEntegraConnectionCard() {
+fun ShipEntegraConnectionCard() = IntegrationConnectionCard(SHIPENTEGRA_SPEC)
+
+/**
+ * Settings card: connect the seller's Gmail (address + app password) for damage-claim drafts and the
+ * customs-reply follow-up. Stored encrypted server-side like the ShipEntegra secret, never read back.
+ */
+@Composable
+fun GmailConnectionCard() = IntegrationConnectionCard(GMAIL_SPEC)
+
+@Composable
+private fun IntegrationConnectionCard(spec: IntegrationSpec) {
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<ShipEntegraStatus?>(null) }
+    var status by remember { mutableStateOf<IntegrationStatus?>(null) }
     var loadFailed by remember { mutableStateOf("") }
     var clientId by remember { mutableStateOf("") }
     var clientSecret by remember { mutableStateOf("") }
@@ -49,7 +83,7 @@ fun ShipEntegraConnectionCard() {
 
     suspend fun reload() {
         val res = serverCall("integrations-status")
-        if (res.ok) { status = parseShipEntegraStatus(res); loadFailed = "" }
+        if (res.ok) { status = parseStatus(res, spec.statusKey, spec.hintField); loadFailed = "" }
         else loadFailed = integrationError(res)
     }
 
@@ -62,8 +96,8 @@ fun ShipEntegraConnectionCard() {
         }
         busy = true; message = ""
         scope.launch {
-            val body = """{"integration":"shipentegra","clientId":${JSON.stringify(clientId.trim())},""" +
-                """"clientSecret":${JSON.stringify(clientSecret.trim())}}"""
+            val body = """{"integration":"${spec.id}","${spec.firstField}":${JSON.stringify(clientId.trim())},""" +
+                """"${spec.secretField}":${JSON.stringify(clientSecret.trim())}}"""
             val res = serverCall("integrations-save", "POST", body)
             if (res.ok) {
                 clientSecret = ""; clientId = ""
@@ -80,7 +114,7 @@ fun ShipEntegraConnectionCard() {
         if (busy || !window.confirm(tr("admin_integrations_disconnect_confirm"))) return
         busy = true; message = ""
         scope.launch {
-            val res = serverCall("integrations-delete", "POST", """{"integration":"shipentegra"}""")
+            val res = serverCall("integrations-delete", "POST", """{"integration":"${spec.id}"}""")
             if (res.ok) { message = tr("admin_integrations_disconnected_msg"); messageIsError = false; reload() }
             else { message = integrationError(res); messageIsError = true }
             busy = false
@@ -105,7 +139,7 @@ fun ShipEntegraConnectionCard() {
                     property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em")
                     property("text-transform", "uppercase"); property("color", ADM_SUB)
                 }
-            }) { Text(tr("admin_integrations_shipentegra_title")) }
+            }) { Text(tr(spec.titleKey)) }
         }
 
         Div({
@@ -134,7 +168,7 @@ fun ShipEntegraConnectionCard() {
                         when {
                             loadFailed.isNotEmpty() -> loadFailed
                             st == null -> tr("admin_integrations_status_loading")
-                            st.connected -> "${tr("admin_integrations_status_connected")} · ${st.clientIdHint}"
+                            st.connected -> "${tr("admin_integrations_status_connected")} · ${st.hint}"
                             else -> tr("admin_integrations_status_disconnected")
                         }
                     )
@@ -147,7 +181,7 @@ fun ShipEntegraConnectionCard() {
             }
 
             Div({ style { property("font-size", "13px"); property("color", ADM_SUB); property("line-height", "1.5") } }) {
-                Text(tr("admin_integrations_shipentegra_desc"))
+                Text(tr(spec.descKey))
             }
 
             Div({
@@ -156,9 +190,9 @@ fun ShipEntegraConnectionCard() {
                     property("gap", "10px")
                 }
             }) {
-                CredentialInput(tr("admin_integrations_client_id"), clientId, InputType.Text) { clientId = it }
+                CredentialInput(tr(spec.firstLabelKey), clientId, if (spec.id == "gmail") InputType.Email else InputType.Text) { clientId = it }
                 CredentialInput(
-                    tr("admin_integrations_client_secret"), clientSecret, InputType.Password,
+                    tr(spec.secretLabelKey), clientSecret, InputType.Password,
                     placeholder = if (st?.connected == true) tr("admin_integrations_client_secret_keep") else "",
                 ) { clientSecret = it }
             }

@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Firebase Storage — SellerScope. Each seller only reaches their own folder (shop logo, packaging photos).
+// Files are read back through their ?token= download URLs, which Storage serves regardless of these rules.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{uid}/{path=**} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && request.auth.uid == uid
+                   && request.resource.size < 10 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
+    }
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

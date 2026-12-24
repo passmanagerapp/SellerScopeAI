@@ -123,6 +123,7 @@ data class ShopSettings(
     val iossUk: String = "",               // UK VAT number
     val iossSg: String = "",               // Singapore GST number
     val skuKgDesi: Map<String, Double> = emptyMap(), // billable kg/desi of one piece, per SKU
+    val usdTryRate: Double = 0.0,          // 1 USD = X TRY — expenses entered in TRY are converted; 0 = none
 )
 
 /**
@@ -181,4 +182,29 @@ data class ShippingReportRow(
     val prevPrice: Double = 0.0,
     val prevKgDesi: Double = 0.0,
     val prevCarrier: String = "",
+)
+
+/** A monthly business expense (`monthly_expenses`), amount in USD. */
+@Serializable
+data class MonthlyExpense(
+    val id: String = "",
+    val month: String = "",       // YYYY-MM
+    val description: String = "",
+    val amount: Double = 0.0,
+    val detail: String = "",      // optional free-text note
+)
+
+/** A damaged-shipment compensation case with the carrier (`damaged_comps`). */
+@Serializable
+data class DamagedCompensation(
+    val id: String = "",
+    val customerName: String = "",
+    val sku: String = "",
+    val salePrice: Double = 0.0,      // USD — what the product sold for
+    val trackingNumber: String = "",
+    val cargoCompany: String = "",
+    val fileOpenDate: String = "",    // YYYY-MM-DD
+    val fileCloseDate: String = "",   // YYYY-MM-DD
+    val outcome: String = "",         // "" pending | "accepted" | "rejected"
+    val amountPaid: Double = 0.0,     // USD, once resolved
 )
