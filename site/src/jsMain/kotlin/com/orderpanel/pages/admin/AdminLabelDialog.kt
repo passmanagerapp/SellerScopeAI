@@ -131,7 +131,7 @@ private data class LabelRow(
     }
 }
 
-private fun iossFor(iso2: String, s: ShopSettings) = when {
+private fun iossForSettings(iso2: String, s: ShopSettings) = when {
     isEuIso2(iso2) -> s.iossEu
     isUkIso2(iso2) -> s.iossUk
     isSgIso2(iso2) -> s.iossSg
@@ -164,7 +164,7 @@ internal fun CreateLabelDialog(
                 orderId = o.id, seOrderId = o.seOrderId.ifEmpty { o.trackingNumber }, receiver = o.receiverName, sku = o.sku,
                 option = displayPurchaseOption(o), iso2 = iso, kgDesi = (cfgKg ?: suggestions[o.id]?.kgDesi)?.money() ?: "",
                 suggested = suggestions[o.id], items = o.items, drafts = if (o.items.isEmpty()) listOf(ItemDraft(0)) else emptyList(),
-                ioss = iossFor(iso, settings), isOffsideAd = o.isOffsideAd,
+                ioss = iossForSettings(iso, settings), isOffsideAd = o.isOffsideAd,
             )
         })
     }
@@ -295,7 +295,7 @@ internal fun CreateLabelDialog(
                         Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px"); property("flex-wrap", "wrap"); property("font-size", "11px"); property("color", P.sub) } }) {
                             Text(tr("admin_label_country"))
                             Input(InputType.Text) {
-                                value(row.iso2); onInput { ev -> val nv = ev.value.uppercase().take(2); upd(row.orderId) { it.copy(iso2 = nv, ioss = it.ioss.ifBlank { iossFor(nv, settings) }) } }
+                                value(row.iso2); onInput { ev -> val nv = ev.value.uppercase().take(2); upd(row.orderId) { it.copy(iso2 = nv, ioss = it.ioss.ifBlank { iossForSettings(nv, settings) }) } }
                                 attr("placeholder", "US"); attr("maxlength", "2"); style { inputCss(row.iso2.length == 2); property("width", "46px"); property("text-transform", "uppercase") }
                             }
                             Text("kg/Desi")

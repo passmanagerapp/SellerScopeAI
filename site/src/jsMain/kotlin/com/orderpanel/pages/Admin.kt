@@ -174,6 +174,10 @@ private fun AdminDashboard(onLogout: () -> Unit) {
     var ordersReloadTick by remember { mutableStateOf(0) }
     var labelPicked by remember { mutableStateOf<List<AdminOrder>?>(null) }
     var showShippingCalc by remember { mutableStateOf(false) }
+    val replacements = remember { mutableStateOf<List<ReplacementEntry>>(emptyList()) }
+    var trackingData by remember { mutableStateOf<ShipmentData?>(null) }
+    var trackingName by remember { mutableStateOf("") }
+    var trackingError by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(60_000); nowMs = Date().getTime() }
     }
@@ -226,6 +230,8 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         snapshots.value   = fsLoadSnapshots()
                         losses.value      = fsLoadLosses()
                         shopSettings      = fsLoadShopSettings()
+                        activeShopSettings = shopSettings
+                        replacements.value = fsLoadReplacements()
                         shipEntegraConnected = serverCall("integrations-status").let { r ->
                             if (r.ok) runCatching { JSON.parse<dynamic>(r.body).shipEntegra.connected as Boolean }.getOrNull() else null
                         }
@@ -713,6 +719,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
 
                 listOf(
                     "orders"   to ("📦" to s.admNavOrders),
+                    "returns"  to ("↩️" to tr("admin_nav_returns")),
                     "shipment" to ("🚚" to s.admNavShipment),
                     "history"  to ("📊" to s.admNavHistory),
                     "loss"     to ("📉" to s.admNavLoss),
@@ -758,6 +765,31 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                     ShipmentTab(orders.value, skuDeliveryDays.value)
                 } else if (currentTab == "history") {
                     HistoricalDataTab(snapshots, skuCosts)
+                } else if (currentTab == "returns") {
+                    Div({ style { property("padding", "28px 32px"); property("box-sizing", "border-box"); property("width", "100%") } }) {
+                        ReturnsExchangesTab(
+                            isMobile = isMobileView,
+                            filterMonth = if (filterMonth.value == "all") currentMonthKey() else filterMonth.value,
+                            months = availMonths,
+                            onMonthChange = { filterMonth.value = it },
+                            orders = orders,
+                            replacements = replacements,
+                            losses = losses,
+                            skuCosts = skuCosts.value,
+                            skuKgDesi = shopSettings.skuKgDesi,
+                            usdEurRate = shopSettings.usdPerEur,
+                            inputBg = P.input,
+                            setTrackingDialog = { trackingData = it },
+                            setTrackingDialogName = { trackingName = it },
+                            setTrackingDialogError = { trackingError = it },
+                            onOpenOrder = { o ->
+                                currentTab = "orders"
+                                filterMonth.value = orderMonthKey(o.orderDate) ?: filterMonth.value
+                                openInLedger(ledgerState, o.id)
+                            },
+                        )
+                    }
+                    TrackingResultModal(trackingName, trackingData, trackingError) { trackingData = null; trackingError = "" }
                 } else if (currentTab == "loss") {
                     LossTab(losses, skuCosts.value)
                 } else {
@@ -1295,6 +1327,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                                 settings = shopSettings,
                                 onSettingsChanged = { next ->
                                     shopSettings = next
+                                    activeShopSettings = next
                                     MainScope().launch { try { fsSaveShopSettings(next) } catch (e: Throwable) { console.error("settings save: ${e.message}") } }
                                 },
                                 onClose = { labelPicked = null },

@@ -94,7 +94,10 @@ data class LossEntry(
     val reason: String = "",
     val name: String   = "",
     val sku: String    = "",
-    val cost: Double   = 0.0
+    val cost: Double   = 0.0,
+    // ── Returns tab (phase 4) ──
+    val month: String  = "",           // YYYY-MM — which month view a refund shows under ("" = from `date`)
+    val isFreightReturn: Boolean = false, // freight billed back (parcel returned from customs / undelivered), not a product refund
 )
 
 @Serializable
@@ -144,6 +147,7 @@ data class ReplacementEntry(
     val shippingDate: String = "",
     val deliveryStatus: String = "Processing", // Processing / Shipped / Delivered
     val source: String = "",           // "api" or "manual"
+    val reason: String = "",           // why it was sent (typed when opened, editable in the drawer)
 )
 
 /**
