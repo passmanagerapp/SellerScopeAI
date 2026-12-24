@@ -37,6 +37,10 @@ internal object OrdersPalette {
     const val cShip = "#1FA3C4"
     const val cProd = "#AE840F"
     const val cTar = "#C066A2"
+    const val onShip = "#06181D"
+    /** Neutral bar for a cost that is not one of the chart's series (the analytics waterfall). */
+    const val cost = "#857A6A"
+    const val track = "#2F2A22"
     const val hatch = "repeating-linear-gradient(135deg,#C2762A 0 2px,transparent 2px 5px)"
 }
 

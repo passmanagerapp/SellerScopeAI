@@ -218,3 +218,47 @@ data class DamagedCompensation(
     val outcome: String = "",         // "" pending | "accepted" | "rejected"
     val amountPaid: Double = 0.0,     // USD, once resolved
 )
+
+// ── Order-history analytics (phase 5): one server scan of the ShipEntegra feed, `app_config/history_analytics` ──
+
+@Serializable
+data class ColorCount(val value: String = "", val count: Int = 0)
+
+@Serializable
+data class ColorYearEntry(val year: Int = 0, val colors: List<ColorCount> = emptyList())
+
+@Serializable
+data class ColorAnalyticsResult(
+    val pagesScanned: String = "",
+    val ordersScanned: Int = 0,
+    val computedAt: String = "",
+    val years: List<ColorYearEntry> = emptyList(),
+)
+
+@Serializable
+data class CountryCount(val value: String = "", val count: Int = 0)
+
+@Serializable
+data class MonthCount(val month: Int = 0, val count: Int = 0)
+
+@Serializable
+data class CountryYearEntry(
+    val year: Int = 0,
+    val countries: List<CountryCount> = emptyList(),
+    val monthly: List<MonthCount> = emptyList(),
+)
+
+@Serializable
+data class CountryAnalyticsResult(
+    val pagesScanned: String = "",
+    val ordersScanned: Int = 0,
+    val computedAt: String = "",
+    val years: List<CountryYearEntry> = emptyList(),
+)
+
+/** Both results of one `/api/order-history-analytics` scan, stored together. */
+@Serializable
+data class HistoryAnalytics(
+    val color: ColorAnalyticsResult? = null,
+    val country: CountryAnalyticsResult? = null,
+)

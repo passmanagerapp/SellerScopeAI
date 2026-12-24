@@ -132,6 +132,20 @@ CSV import, new-order form, charts and the other tabs.
   `JobShippingSync.kt` stores.
 - Gmail is connected per user on App Info (`GmailConnectionCard`, same card component as ShipEntegra).
 
+### Analytics & settings (phase 5) — `pages/admin/`
+
+- **Analytics summary** (`AdminAnalyticsSummary.kt` + `AdminAnalyticsShipping.kt`) closes the Orders tab, one
+  month/year switch: where the earnings went (base = net + shipping + customs + product = `profit`, never
+  `customValue`), the SKU table, countries, shipping times. It replaced Admin.kt's old distribution charts.
+- **Analytics tab** (`AdminAnalyticsTab.kt`): the year's cost breakdown (`AdminAnalyticsCost.kt`), orders per month
+  (`AdminMonthlyBarChart.kt`), then colour + destination-country analytics from **one** scan of the seller's whole
+  ShipEntegra feed (`/api/order-history-analytics`, at most every 10 min per user server-side; the tab allows a
+  refresh a week after the last one). The browser stores the result encrypted in `app_config/history_analytics`.
+  A colour option is one whose name says colour / color / renk (engraving excluded).
+- **Shop settings card** on App Info (`AdminShopSettingsCard.kt`): fee rates, first US tariff estimate, EUR/TRY rates,
+  label content / GTIP / IOSS numbers, per-SKU kg/desi, TSCA certifier — every `ShopSettings` field in one place.
+  Fee changes reach newly imported orders only (the sync reads them).
+
 ### Data — Firestore (project `sellerscopeai`)
 
 - Every user's data lives under `users/{uid}/…` (`admin_orders`, `app_config/skus`,
@@ -179,7 +193,8 @@ HTTP/1.1 + explicit connect/request timeouts + one retry (never retry `POST /ord
 - [x] Phase 4 — Returns & exchanges tab + manual replacement shipment, expenses, damage claims (Gmail
       draft, packaging photos), customs risk + TSCA (per-seller form) + customs-reply follow-up (per-user
       Gmail, optional `OPENAI_API_KEY`). Left out: AhrarWood's EU PID CSV table, per-option kg/desi rules.
-- [ ] Phase 5 — Analytics (summary, shipping, country, colour), Settings / App Info, i18n audit.
+- [x] Phase 5 — Analytics summary + tab (cost breakdown, colour, country from one ShipEntegra history scan),
+      shop settings card, i18n audit. Left out: AhrarWood's Etsy SKU performance / review analysis.
 - [ ] Phase 6 — Railway env + DNS cutover, delete `docs/`.
 
 Out of scope: anything using the Etsy API, AI listing/review tools, AhrarWood's book covers,

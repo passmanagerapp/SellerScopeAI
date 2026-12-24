@@ -175,6 +175,8 @@ private fun AdminDashboard(onLogout: () -> Unit) {
     var labelPicked by remember { mutableStateOf<List<AdminOrder>?>(null) }
     var showShippingCalc by remember { mutableStateOf(false) }
     val replacements = remember { mutableStateOf<List<ReplacementEntry>>(emptyList()) }
+    val historyAnalytics = remember { mutableStateOf<HistoryAnalytics?>(null) }
+    var historyLoaded by remember { mutableStateOf(false) }
     val damagedComps = remember { mutableStateOf<List<DamagedCompensation>>(emptyList()) }
     var trackingData by remember { mutableStateOf<ShipmentData?>(null) }
     var trackingName by remember { mutableStateOf("") }
@@ -724,6 +726,7 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                     "returns"  to ("↩️" to tr("admin_nav_returns")),
                     "expenses" to ("🧾" to tr("admin_nav_expenses")),
                     "damage"   to ("📦" to tr("admin_nav_damaged")),
+                    "analytics" to ("📈" to tr("admin_nav_analytics")),
                     "shipment" to ("🚚" to s.admNavShipment),
                     "history"  to ("📊" to s.admNavHistory),
                     "loss"     to ("📉" to s.admNavLoss),
@@ -764,7 +767,10 @@ private fun AdminDashboard(onLogout: () -> Unit) {
             // Main content
             Div({ style { property("flex", "1"); property("overflow-y", "auto") } }) {
                 if (currentTab == "app_info") {
-                    AppInfoTab(skuCosts, skuDeliveryDays, shopName, shopLogoUrl, monthlyAdSpend)
+                    AppInfoTab(skuCosts, skuDeliveryDays, shopName, shopLogoUrl, monthlyAdSpend, shopSettings) { next ->
+                        fsSaveShopSettings(next)
+                        shopSettings = next; activeShopSettings = next
+                    }
                 } else if (currentTab == "shipment") {
                     ShipmentTab(orders.value, skuDeliveryDays.value)
                 } else if (currentTab == "history") {
@@ -806,6 +812,19 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                     )
                 } else if (currentTab == "damage") {
                     DamagedCompensationTab(damagedComps, skuCosts.value.keys.sorted(), true, P.surface, P.border, P.text, P.sub, P.input)
+                } else if (currentTab == "analytics") {
+                    LaunchedEffect(Unit) {
+                        if (!historyLoaded) { historyAnalytics.value = fsLoadHistoryAnalytics(); historyLoaded = true }
+                    }
+                    val year = (if (filterMonth.value == "all") currentMonthKey() else filterMonth.value).take(4)
+                    AdminAnalyticsTab(historyAnalytics, isPageLoading = !historyLoaded) {
+                        YearlyCostBreakdown(
+                            orders.value.filter { orderMonthKey(it.orderDate)?.startsWith(year) == true },
+                            snapshots.value.filter { it.month.startsWith(year) },
+                            monthlyAdSpend.value, year, P.surface, P.border, P.text, P.sub, true,
+                        )
+                        MonthlyBarChart(orders.value)
+                    }
                 } else if (currentTab == "loss") {
                     LossTab(losses, skuCosts.value)
                 } else {
@@ -1365,11 +1384,28 @@ private fun AdminDashboard(onLogout: () -> Unit) {
                         if (showShippingCalc) ShippingCalculatorDialog { showShippingCalc = false }
                         TrackingResultModal(trackingName, trackingData, trackingError) { trackingData = null; trackingError = "" }
 
-                        if (!isLoading.value && monthOrders.isNotEmpty()) {
-                            DistributionChart(monthOrders, orders.value, monthlyAdSpend.value, filterMonth.value)
-                            AnalyticsView(monthOrders)
-                            YearlyRevenueBreakdown(orders.value, monthlyAdSpend.value)
-                            MonthlyBarChart(orders.value)
+                        val summaryMonth = if (filterMonth.value == "all") currentMonthKey() else filterMonth.value
+                        val summaryYear = summaryMonth.take(4)
+                        val yearOrders = orders.value.filter { orderMonthKey(it.orderDate)?.startsWith(summaryYear) == true }
+                        val yearSnapshots = snapshots.value.filter { it.month.startsWith(summaryYear) }
+                        if (!isLoading.value && (yearOrders.isNotEmpty() || yearSnapshots.isNotEmpty())) {
+                            // "Analytics summary": where the earnings went, SKUs, countries and shipping times.
+                            fun lossesOf(prefix: String): AnalyticsLosses {
+                                val refunds = losses.value.filter { isRefundReason(it.reason) && lossMonth(it).startsWith(prefix) }
+                                val repl = replacements.value.filter { it.month.startsWith(prefix) }
+                                return AnalyticsLosses(refunds.size, repl.size,
+                                    refunds.sumOf { it.cost } + repl.sumOf { it.productCost + it.shippingCost + it.tariffCost })
+                            }
+                            AnalyticsSummarySection(
+                                summaryMonth,
+                                orders.value.filter { orderMonthKey(it.orderDate) == summaryMonth },
+                                yearOrders, yearSnapshots, monthlyAdSpend.value,
+                                lossesOf(summaryMonth), lossesOf(summaryYear),
+                                true,
+                            ) { o ->
+                                filterMonth.value = orderMonthKey(o.orderDate) ?: filterMonth.value
+                                openInLedger(ledgerState, o.id)
+                            }
                         }
 
                         Div({ style { property("height", "24px") } }) {}
@@ -1544,7 +1580,9 @@ private fun AppInfoTab(
     skuDeliveryDays: MutableState<Map<String, Int>>,
     shopName: MutableState<String>,
     shopLogoUrl: MutableState<String>,
-    monthlyAdSpend: MutableState<Map<String, Double>>
+    monthlyAdSpend: MutableState<Map<String, Double>>,
+    shopSettings: ShopSettings,
+    onSaveSettings: suspend (ShopSettings) -> Unit,
 ) {
     val s = getStrings()
     val scope          = rememberCoroutineScope()
@@ -1631,6 +1669,7 @@ private fun AppInfoTab(
         // ── ShipEntegra connection (per-user credentials, server-side) ────
         ShipEntegraConnectionCard()
         GmailConnectionCard()
+        ShopSettingsCard(shopSettings, skuCosts.value.keys.toList(), onSaveSettings)
 
         // ── Shop Profile card ─────────────────────────────────────────────
         Div({
@@ -2259,609 +2298,6 @@ private fun ShipmentTab(
 }
 
 
-// ── Distribution Chart ────────────────────────────────────────────────────────
-
-@Composable
-private fun DistributionChart(
-    monthOrders: List<AdminOrder>,
-    allOrders: List<AdminOrder>,
-    monthlyAdSpend: Map<String, Double>,
-    filterMonth: String
-) {
-    val s = getStrings()
-    data class Slice(val label: String, val value: Double, val color: String)
-
-    var period by remember { mutableStateOf("monthly") }
-
-    val currentYear = Date().getFullYear()
-    val yearOrders  = allOrders.filter { o ->
-        val key = orderMonthKey(o.orderDate) ?: return@filter false
-        key.startsWith("$currentYear-")
-    }
-
-    val activeOrders = if (period == "yearly") yearOrders else monthOrders
-
-    val shipCost  = activeOrders.sumOf { it.shippingCost }
-    val tariff    = activeOrders.sumOf { it.tariffCost }
-    val prodCost  = activeOrders.sumOf { it.productCost }
-    val netProfit = activeOrders.sumOf { it.netProfit }
-    val adBudget  = if (period == "yearly") {
-        (1..12).sumOf { m ->
-            val key = "$currentYear-${m.toString().padStart(2, '0')}"
-            monthlyAdSpend[key] ?: 0.0
-        }
-    } else {
-        val key = if (filterMonth != "all") filterMonth
-                  else "${Date().getFullYear()}-${(Date().getMonth() + 1).toString().padStart(2, '0')}"
-        monthlyAdSpend[key] ?: 0.0
-    }
-
-    val countryColors = mapOf("US" to "#d1d5db", "UK" to "#3b82f6", "EU" to "#10b981", "Canada" to "#ef4444", "Other" to "#94a3b8")
-    val countryFlags  = mapOf("US" to "🇺🇸", "UK" to "🇬🇧", "EU" to "🇪🇺", "Canada" to "🇨🇦", "Other" to "🌍")
-    val countryCounts = listOf("US", "UK", "EU", "Canada", "Other").associateWith { c ->
-        activeOrders.count { o -> if (c == "Other") o.country !in listOf("US","UK","EU","Canada","USA") else o.country == c || (c == "US" && o.country == "USA") }
-    }
-    val skuCounts = activeOrders.filter { it.sku.isNotBlank() }.groupBy { it.sku }.mapValues { (_, v) -> v.size }
-
-    val costSlices = listOf(
-        Slice("Shipping Cost", shipCost,  "#3b82f6"),
-        Slice("Tariff",        tariff,    "#f59e0b"),
-        Slice("Product Cost",  prodCost,  "#8b5cf6"),
-        Slice("Net Profit",    netProfit, if (netProfit >= 0) "#10b981" else "#ef4444"),
-        Slice("Ads",           adBudget,  "#f97316")
-    ).sortedByDescending { kotlin.math.abs(it.value) }
-    val costTotal = costSlices.sumOf { kotlin.math.abs(it.value) }
-
-    val allCountrySlices = listOf("US", "UK", "EU", "Canada", "Other")
-        .map { c -> Slice(c, (countryCounts[c] ?: 0).toDouble(), countryColors[c] ?: "#94a3b8") }
-        .filter { it.value > 0 }
-        .sortedByDescending { it.value }
-    val countrySlices = allCountrySlices
-    val countryTotal  = allCountrySlices.sumOf { it.value }
-
-    val skuPalette = listOf("#d1d5db","#3b82f6","#10b981","#f59e0b","#8b5cf6","#94a3b8")
-    val skuSorted  = skuCounts.entries.sortedByDescending { it.value }
-    val skuTop4    = skuSorted.take(4).mapIndexed { i, (sku, count) -> Slice(sku, count.toDouble(), skuPalette[i]) }
-    val skuOther   = skuSorted.drop(4).sumOf { it.value }
-    val allSkuSlices = (if (skuOther > 0) skuTop4 + Slice("Other", skuOther.toDouble(), "#94a3b8") else skuTop4)
-        .sortedByDescending { it.value }
-    val skuTotal = allSkuSlices.sumOf { it.value }
-
-    if (costTotal == 0.0 && countryTotal == 0.0) return
-
-    fun buildGradient(slices: List<Slice>, total: Double): String {
-        if (total == 0.0) return "#e5e7eb"
-        var cum = 0.0
-        return buildString {
-            append("conic-gradient(")
-            slices.forEachIndexed { i, s ->
-                val pct = kotlin.math.abs(s.value) / total * 100.0
-                if (i > 0) append(", ")
-                val start = (cum * 10).toLong().toDouble() / 10
-                val end   = ((cum + pct) * 10).toLong().toDouble() / 10
-                append("${s.color} ${start}% ${end}%")
-                cum += pct
-            }
-            append(")")
-        }
-    }
-
-    fun buildBounds(slices: List<Slice>, total: Double): List<Pair<Double, Double>> {
-        if (total == 0.0) return emptyList()
-        var c = 0.0
-        return slices.map { s ->
-            val deg = kotlin.math.abs(s.value) / total * 360.0
-            val start = c; c += deg; start to c
-        }
-    }
-
-    val costGradient    = buildGradient(costSlices, costTotal)
-    val costBounds      = buildBounds(costSlices, costTotal)
-    val countryGradient = buildGradient(countrySlices, countryTotal)
-    val countryBounds   = buildBounds(countrySlices, countryTotal)
-    val skuGradient     = buildGradient(allSkuSlices, skuTotal)
-    val skuBounds       = buildBounds(allSkuSlices, skuTotal)
-
-    var hoveredCostIdx    by remember { mutableStateOf<Int?>(null) }
-    var hoveredCountryIdx by remember { mutableStateOf<Int?>(null) }
-    var hoveredSkuIdx     by remember { mutableStateOf<Int?>(null) }
-
-
-    fun fmtDollar(v: Double): String {
-        val r = (kotlin.math.abs(v) * 100).toLong()
-        return "${if (v < 0) "-" else ""}${r / 100}.${(r % 100).toString().padStart(2, '0')}"
-    }
-
-    Div({
-        style {
-            property("background", SURFACE); property("border-radius", "12px")
-            property("border", "1px solid $BORDER")
-            property("box-shadow", "0 4px 20px rgba(0,0,0,0.3)")
-            property("overflow", "hidden")
-        }
-    }) {
-        Div({
-            style {
-                property("padding", "14px 20px"); property("border-bottom", "1px solid $BORDER")
-                property("display", "flex"); property("align-items", "center"); property("justify-content", "space-between")
-                property("background", "rgba(255,255,255,0.05)")
-            }
-        }) {
-            Div({ style { property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em"); property("text-transform", "uppercase"); property("color", SUB) } }) {
-                Text(s.admDistributionTitle)
-            }
-            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                Div({ style { property("font-size", "12px"); property("color", SUB); property("background", "rgba(255,255,255,0.09)"); property("padding", "3px 10px"); property("border-radius", "999px") } }) {
-                    Text(s.admDistributionPct)
-                }
-                Select({
-                    onInput { e -> period = e.target.asDynamic().value as String }
-                    style {
-                        property("border", "1px solid $BORDER"); property("border-radius", "7px")
-                        property("background", "rgba(255,255,255,0.07)")
-                        property("color", TEXT); property("font-size", "12px"); property("font-weight", "600")
-                        property("padding", "4px 8px"); property("cursor", "pointer"); property("font-family", "inherit")
-                        property("outline", "none")
-                    }
-                }) {
-                    listOf("monthly" to s.admDistMonthly, "yearly" to s.admDistYearly).forEach { (v, label) ->
-                        Option(label, { value(v); if (v == period) attr("selected", "selected") }) { Text(label) }
-                    }
-                }
-            }
-        }
-
-        Div({ style { property("display", "grid"); property("grid-template-columns", "repeat(2, 1fr)") } }) {
-
-            // Top-left: cost breakdown
-            Div({
-                style {
-                    property("padding", "22px 28px")
-                    property("border-right", "1px solid $BORDER")
-                    property("border-bottom", "1px solid $BORDER")
-                }
-            }) {
-                Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("text-transform", "uppercase"); property("letter-spacing", "0.06em"); property("color", SUB); property("margin-bottom", "18px") } }) {
-                    Text(s.admDistCostBreakdown)
-                }
-                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "24px"); property("flex-wrap", "wrap") } }) {
-                    Div({
-                        style {
-                            property("position", "relative"); property("width", "150px"); property("height", "150px")
-                            property("flex-shrink", "0"); property("cursor", "crosshair")
-                            property("animation", "adminDonutIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both")
-                        }
-                        onMouseMove { e ->
-                            val dx = e.offsetX - 75.0; val dy = e.offsetY - 75.0
-                            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
-                            if (dist in (75.0 * 0.29)..(75.0)) {
-                                var angle = kotlin.math.atan2(dy, dx) * 180.0 / kotlin.math.PI + 90.0
-                                if (angle < 0) angle += 360.0
-                                hoveredCostIdx = costBounds.indexOfFirst { (s, e2) -> angle >= s && angle < e2 }.takeIf { it >= 0 }
-                            } else hoveredCostIdx = null
-                        }
-                        onMouseLeave { hoveredCostIdx = null }
-                    }) {
-                        Div({ style { property("width", "100%"); property("height", "100%"); property("border-radius", "50%"); property("background", costGradient) } }) {}
-                        Div({
-                            style {
-                                property("position", "absolute"); property("top", "50%"); property("left", "50%")
-                                property("transform", "translate(-50%,-50%)"); property("width", "58%"); property("height", "58%")
-                                property("border-radius", "50%"); property("background", SURFACE)
-                                property("display", "flex"); property("flex-direction", "column")
-                                property("align-items", "center"); property("justify-content", "center")
-                                property("text-align", "center"); property("pointer-events", "none")
-                            }
-                        }) {
-                            if (hoveredCostIdx != null) {
-                                val cs = costSlices[hoveredCostIdx!!]
-                                val pct = kotlin.math.abs(cs.value) / costTotal * 100.0
-                                Div({ style { property("font-size", "9px"); property("font-weight", "700"); property("color", cs.color); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(cs.label) }
-                                Div({ style { property("font-size", "13px"); property("font-weight", "800"); property("color", TEXT); property("line-height", "1.2") } }) { Text("\$${fmtDollar(cs.value)}") }
-                                Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", cs.color) } }) { Text("${(pct * 10).toLong().toDouble() / 10}%") }
-                            } else {
-                                Div({ style { property("font-size", "9px"); property("font-weight", "600"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(s.admDistTotal) }
-                                Div({ style { property("font-size", "12px"); property("font-weight", "800"); property("color", TEXT) } }) { Text("\$${fmtDollar(costTotal)}") }
-                            }
-                        }
-                    }
-                    Div({ style { property("display", "flex"); property("flex-direction", "column"); property("gap", "10px"); property("flex", "1"); property("min-width", "140px") } }) {
-                        costSlices.forEach { s ->
-                            val pct = kotlin.math.abs(s.value) / costTotal * 100.0
-                            val pctStr = "${(pct * 10).toLong().toDouble() / 10}%"
-                            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                                Div({ style { property("width", "10px"); property("height", "10px"); property("border-radius", "2px"); property("background", s.color); property("flex-shrink", "0") } }) {}
-                                Div({ style { property("flex", "1") } }) {
-                                    Div({ style { property("display", "flex"); property("justify-content", "space-between"); property("align-items", "center"); property("margin-bottom", "3px") } }) {
-                                        Span({ style { property("font-size", "12px"); property("font-weight", "600"); property("color", TEXT) } }) { Text(s.label) }
-                                        Div({ style { property("display", "flex"); property("gap", "6px"); property("align-items", "center") } }) {
-                                            Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", s.color) } }) { Text(pctStr) }
-                                            Span({ style { property("font-size", "11px"); property("color", SUB) } }) { Text("\$${fmtDollar(s.value)}") }
-                                        }
-                                    }
-                                    Div({ style { property("height", "4px"); property("border-radius", "999px"); property("background", "rgba(255,255,255,0.08)"); property("overflow", "hidden") } }) {
-                                        Div({ style { property("height", "100%"); property("border-radius", "999px"); property("background", s.color); property("width", pctStr); property("transform-origin", "left center"); property("animation", "adminBarGrow 0.7s cubic-bezier(0.4,0,0.2,1) 0.3s both") } }) {}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Top-right: country breakdown
-            Div({
-                style {
-                    property("padding", "22px 28px")
-                    property("border-bottom", "1px solid $BORDER")
-                }
-            }) {
-                Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("text-transform", "uppercase"); property("letter-spacing", "0.06em"); property("color", SUB); property("margin-bottom", "18px") } }) {
-                    Text(s.admDistCountry)
-                }
-                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "24px"); property("flex-wrap", "wrap") } }) {
-                    Div({
-                        style {
-                            property("position", "relative"); property("width", "150px"); property("height", "150px")
-                            property("flex-shrink", "0"); property("cursor", "crosshair")
-                            property("animation", "adminDonutIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both")
-                        }
-                        onMouseMove { e ->
-                            val dx = e.offsetX - 75.0; val dy = e.offsetY - 75.0
-                            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
-                            if (dist in (75.0 * 0.29)..(75.0)) {
-                                var angle = kotlin.math.atan2(dy, dx) * 180.0 / kotlin.math.PI + 90.0
-                                if (angle < 0) angle += 360.0
-                                hoveredCountryIdx = countryBounds.indexOfFirst { (s, e2) -> angle >= s && angle < e2 }.takeIf { it >= 0 }
-                            } else hoveredCountryIdx = null
-                        }
-                        onMouseLeave { hoveredCountryIdx = null }
-                    }) {
-                        Div({ style { property("width", "100%"); property("height", "100%"); property("border-radius", "50%"); property("background", countryGradient) } }) {}
-                        Div({
-                            style {
-                                property("position", "absolute"); property("top", "50%"); property("left", "50%")
-                                property("transform", "translate(-50%,-50%)"); property("width", "58%"); property("height", "58%")
-                                property("border-radius", "50%"); property("background", SURFACE)
-                                property("display", "flex"); property("flex-direction", "column")
-                                property("align-items", "center"); property("justify-content", "center")
-                                property("text-align", "center"); property("pointer-events", "none")
-                            }
-                        }) {
-                            if (hoveredCountryIdx != null) {
-                                val cs = countrySlices[hoveredCountryIdx!!]
-                                val pct = cs.value / countryTotal * 100.0
-                                Div({ style { property("font-size", "16px"); property("line-height", "1") } }) { Text(countryFlags[cs.label] ?: "🌍") }
-                                Div({ style { property("font-size", "9px"); property("font-weight", "700"); property("color", cs.color); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(cs.label) }
-                                Div({ style { property("font-size", "13px"); property("font-weight", "800"); property("color", TEXT); property("line-height", "1.2") } }) { Text("${cs.value.toInt()} ${s.admOrdersUnit}") }
-                                Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", cs.color) } }) { Text("${(pct * 10).toLong().toDouble() / 10}%") }
-                            } else {
-                                Div({ style { property("font-size", "9px"); property("font-weight", "600"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(s.admDistTotal) }
-                                Div({ style { property("font-size", "12px"); property("font-weight", "800"); property("color", TEXT) } }) { Text("${countryTotal.toInt()} ${s.admOrdersUnit}") }
-                            }
-                        }
-                    }
-                    Div({ style { property("display", "flex"); property("flex-direction", "column"); property("gap", "10px"); property("flex", "1"); property("min-width", "140px") } }) {
-                        allCountrySlices.forEach { sl ->
-                            val pct = if (countryTotal > 0) sl.value / countryTotal * 100.0 else 0.0
-                            val pctStr = "${(pct * 10).toLong().toDouble() / 10}%"
-                            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                                Div({ style { property("width", "10px"); property("height", "10px"); property("border-radius", "2px"); property("background", sl.color); property("flex-shrink", "0") } }) {}
-                                Div({ style { property("flex", "1") } }) {
-                                    Div({ style { property("display", "flex"); property("justify-content", "space-between"); property("align-items", "center"); property("margin-bottom", "3px") } }) {
-                                        Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "5px") } }) {
-                                            Span({ style { property("font-size", "14px"); property("line-height", "1") } }) { Text(countryFlags[sl.label] ?: "🌍") }
-                                            Span({ style { property("font-size", "12px"); property("font-weight", "600"); property("color", TEXT) } }) { Text(sl.label) }
-                                        }
-                                        Div({ style { property("display", "flex"); property("gap", "6px"); property("align-items", "center") } }) {
-                                            Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", sl.color) } }) { Text(pctStr) }
-                                            Span({ style { property("font-size", "11px"); property("color", SUB) } }) { Text("${sl.value.toInt()} ${s.admOrdersUnit}") }
-                                        }
-                                    }
-                                    Div({ style { property("height", "4px"); property("border-radius", "999px"); property("background", "rgba(255,255,255,0.08)"); property("overflow", "hidden") } }) {
-                                        Div({ style { property("height", "100%"); property("border-radius", "999px"); property("background", sl.color); property("width", pctStr); property("transform-origin", "left center"); property("animation", "adminBarGrow 0.7s cubic-bezier(0.4,0,0.2,1) 0.3s both") } }) {}
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Bottom-left: SKU distribution
-            Div({
-                style {
-                    property("padding", "22px 28px")
-                    property("border-right", "1px solid $BORDER")
-                }
-            }) {
-                Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("text-transform", "uppercase"); property("letter-spacing", "0.06em"); property("color", SUB); property("margin-bottom", "18px") } }) {
-                    Text(s.admDistSku)
-                }
-                if (skuTotal == 0.0) {
-                    Div({ style { property("font-size", "12px"); property("color", SUB); property("opacity", "0.6") } }) { Text(s.admDistNoSkuData) }
-                } else {
-                    Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "24px"); property("flex-wrap", "wrap") } }) {
-                        Div({
-                            style {
-                                property("position", "relative"); property("width", "150px"); property("height", "150px")
-                                property("flex-shrink", "0"); property("cursor", "crosshair")
-                                property("animation", "adminDonutIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.3s both")
-                            }
-                            onMouseMove { e ->
-                                val dx = e.offsetX - 75.0; val dy = e.offsetY - 75.0
-                                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
-                                if (dist in (75.0 * 0.29)..(75.0)) {
-                                    var angle = kotlin.math.atan2(dy, dx) * 180.0 / kotlin.math.PI + 90.0
-                                    if (angle < 0) angle += 360.0
-                                    hoveredSkuIdx = skuBounds.indexOfFirst { (s, e2) -> angle >= s && angle < e2 }.takeIf { it >= 0 }
-                                } else hoveredSkuIdx = null
-                            }
-                            onMouseLeave { hoveredSkuIdx = null }
-                        }) {
-                            Div({ style { property("width", "100%"); property("height", "100%"); property("border-radius", "50%"); property("background", skuGradient) } }) {}
-                            Div({
-                                style {
-                                    property("position", "absolute"); property("top", "50%"); property("left", "50%")
-                                    property("transform", "translate(-50%,-50%)"); property("width", "58%"); property("height", "58%")
-                                    property("border-radius", "50%"); property("background", SURFACE)
-                                    property("display", "flex"); property("flex-direction", "column")
-                                    property("align-items", "center"); property("justify-content", "center")
-                                    property("text-align", "center"); property("pointer-events", "none")
-                                }
-                            }) {
-                                if (hoveredSkuIdx != null) {
-                                    val sl = allSkuSlices[hoveredSkuIdx!!]
-                                    val pct = sl.value / skuTotal * 100.0
-                                    Div({ style { property("font-size", "9px"); property("font-weight", "700"); property("color", sl.color); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(sl.label) }
-                                    Div({ style { property("font-size", "13px"); property("font-weight", "800"); property("color", TEXT); property("line-height", "1.2") } }) { Text("${sl.value.toInt()} ${s.admOrdersUnit}") }
-                                    Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", sl.color) } }) { Text("${(pct * 10).toLong().toDouble() / 10}%") }
-                                } else {
-                                    Div({ style { property("font-size", "9px"); property("font-weight", "600"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.04em") } }) { Text(s.admDistTotal) }
-                                    Div({ style { property("font-size", "12px"); property("font-weight", "800"); property("color", TEXT) } }) { Text("${skuTotal.toInt()} ${s.admOrdersUnit}") }
-                                }
-                            }
-                        }
-                        Div({ style { property("display", "flex"); property("flex-direction", "column"); property("gap", "10px"); property("flex", "1"); property("min-width", "140px") } }) {
-                            allSkuSlices.forEach { sl ->
-                                val pct = if (skuTotal > 0) sl.value / skuTotal * 100.0 else 0.0
-                                val pctStr = "${(pct * 10).toLong().toDouble() / 10}%"
-                                Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "8px") } }) {
-                                    Div({ style { property("width", "10px"); property("height", "10px"); property("border-radius", "2px"); property("background", sl.color); property("flex-shrink", "0") } }) {}
-                                    Div({ style { property("flex", "1") } }) {
-                                        Div({ style { property("display", "flex"); property("justify-content", "space-between"); property("align-items", "center"); property("margin-bottom", "3px") } }) {
-                                            Span({ style { property("font-size", "12px"); property("font-weight", "600"); property("color", TEXT) } }) { Text(sl.label) }
-                                            Div({ style { property("display", "flex"); property("gap", "6px"); property("align-items", "center") } }) {
-                                                Span({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", sl.color) } }) { Text(pctStr) }
-                                                Span({ style { property("font-size", "11px"); property("color", SUB) } }) { Text("${sl.value.toInt()} ${s.admOrdersUnit}") }
-                                            }
-                                        }
-                                        Div({ style { property("height", "4px"); property("border-radius", "999px"); property("background", "rgba(255,255,255,0.08)"); property("overflow", "hidden") } }) {
-                                            Div({ style { property("height", "100%"); property("border-radius", "999px"); property("background", sl.color); property("width", pctStr); property("transform-origin", "left center"); property("animation", "adminBarGrow 0.7s cubic-bezier(0.4,0,0.2,1) 0.3s both") } }) {}
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-        }
-    }
-}
-
-// ── Analytics View ────────────────────────────────────────────────────────────
-
-@Composable
-private fun AnalyticCard(
-    title: String, main: String, sub1: String, sub2: String,
-    icon: String, accent: String, borderRight: Boolean, borderBottom: Boolean
-) {
-    Div({
-        style {
-            property("padding", "20px 24px")
-            property("display", "flex"); property("flex-direction", "column"); property("gap", "6px")
-            if (borderRight)  property("border-right",  "1px solid $BORDER")
-            if (borderBottom) property("border-bottom", "1px solid $BORDER")
-        }
-    }) {
-        Div({ style { property("display", "flex"); property("align-items", "flex-start"); property("justify-content", "space-between") } }) {
-            Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("text-transform", "uppercase"); property("letter-spacing", "0.06em"); property("color", SUB) } }) { Text(title) }
-            Div({ style { property("background", "${accent}1a"); property("border-radius", "8px"); property("width", "32px"); property("height", "32px"); property("display", "flex"); property("align-items", "center"); property("justify-content", "center"); property("font-size", "16px") } }) { Text(icon) }
-        }
-        Div({ style { property("font-size", "20px"); property("font-weight", "800"); property("color", TEXT); property("letter-spacing", "-0.02em"); property("line-height", "1.2") } }) { Text(main) }
-        Div({ style { property("font-size", "12px"); property("font-weight", "600"); property("color", accent) } }) { Text(sub1) }
-        Div({ style { property("font-size", "11px"); property("color", SUB); property("opacity", "0.75") } }) { Text(sub2) }
-    }
-}
-
-@Composable
-private fun AnalyticsView(orders: List<AdminOrder>) {
-    if (orders.isEmpty()) return
-    val s = getStrings()
-
-    data class SkuStat(val sku: String, val count: Int, val gross: Double, val net: Double, val ship: Double)
-
-    fun fmtM(v: Double): String {
-        val neg = v < 0; val r = (kotlin.math.abs(v) * 100).toLong()
-        return "${if (neg) "-$" else "$"}${r / 100}.${(r % 100).toString().padStart(2, '0')}"
-    }
-    fun fmtPct(n: Double, d: Double) = if (d == 0.0) "0%" else "${((n / d * 1000).toLong().toDouble() / 10)}%"
-
-    val skuStats = orders.filter { it.sku.isNotBlank() }.groupBy { it.sku }
-        .map { (s, l) -> SkuStat(s, l.size, l.sumOf { it.profit }, l.sumOf { it.netProfit }, l.sumOf { it.shippingCost }) }
-        .sortedByDescending { it.net }
-
-    val countryFlags = mapOf("US" to "🇺🇸", "UK" to "🇬🇧", "EU" to "🇪🇺", "Canada" to "🇨🇦", "Other" to "🌍")
-    fun normalizeC(c: String) = if (c == "USA") "US" else if (c !in listOf("US","UK","EU","Canada")) "Other" else c
-    val bestCountry = orders.groupBy { normalizeC(it.country) }
-        .mapValues { (_, l) -> l.sumOf { it.netProfit } }
-        .entries.maxByOrNull { it.value }
-
-    val topRevSku  = skuStats.maxByOrNull { it.gross }
-    val topOrdSku  = skuStats.maxByOrNull { it.count }
-    val avgNet     = orders.sumOf { it.netProfit } / orders.size
-    val delivCount = orders.count { it.status == "Delivered" }
-    val delivRate  = delivCount * 100.0 / orders.size
-
-
-
-    Div({
-        style {
-            property("background", SURFACE); property("border-radius", "12px")
-            property("border", "1px solid $BORDER"); property("box-shadow", "0 4px 20px rgba(0,0,0,0.3)")
-            property("overflow", "hidden")
-        }
-    }) {
-        // Header
-        Div({
-            style {
-                property("padding", "14px 20px"); property("border-bottom", "1px solid $BORDER")
-                property("display", "flex"); property("align-items", "center"); property("justify-content", "space-between")
-                property("background", "rgba(245,158,11,0.07)")
-            }
-        }) {
-            Div({ style { property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em"); property("text-transform", "uppercase"); property("color", SUB) } }) { Text(s.admAnalyticsTitle) }
-            Div({ style { property("font-size", "12px"); property("color", SUB); property("background", "rgba(245,158,11,0.14)"); property("padding", "3px 10px"); property("border-radius", "999px") } }) { Text(s.admAnalyticsInsights) }
-        }
-
-        // 3×2 highlight cards
-        Div({ style { property("display", "grid"); property("grid-template-columns", "repeat(3, 1fr)") } }) {
-            AnalyticCard(
-                s.admAnalyticsTopRevSku, topRevSku?.sku ?: "—", fmtM(topRevSku?.gross ?: 0.0),
-                "${topRevSku?.count ?: 0} ${s.admAnalyticsOrders} · ${s.admAnalyticsHighestGross}",
-                "📈", "#f59e0b", borderRight = true, borderBottom = true
-            )
-            AnalyticCard(
-                s.admAnalyticsBestNetSku, skuStats.firstOrNull()?.sku ?: "—", fmtM(skuStats.firstOrNull()?.net ?: 0.0),
-                "${skuStats.firstOrNull()?.count ?: 0} ${s.admAnalyticsOrders} · ${s.admAnalyticsAfterAllCosts}",
-                "💰", "#10b981", borderRight = true, borderBottom = true
-            )
-            AnalyticCard(
-                s.admAnalyticsMostOrdered, topOrdSku?.sku ?: "—", "${topOrdSku?.count ?: 0} ${s.admAnalyticsOrders}",
-                fmtPct(topOrdSku?.count?.toDouble() ?: 0.0, orders.size.toDouble()) + " ${s.admAnalyticsOfMonthVol}",
-                "📦", "#8b5cf6", borderRight = false, borderBottom = true
-            )
-            AnalyticCard(
-                s.admAnalyticsBestCountry, "${countryFlags[bestCountry?.key] ?: "🌍"} ${bestCountry?.key ?: "—"}",
-                fmtM(bestCountry?.value ?: 0.0),
-                s.admAnalyticsNetProfitMonth,
-                "🌍", "#d1d5db", borderRight = true, borderBottom = false
-            )
-            AnalyticCard(
-                s.admAnalyticsAvgNet, fmtM(avgNet),
-                "${orders.size} ${s.admAnalyticsOrdersThisMonth}",
-                s.admAnalyticsAvgNetDesc,
-                "⚖️", "#f97316", borderRight = true, borderBottom = false
-            )
-            AnalyticCard(
-                s.admAnalyticsDelivRate, "${(delivRate * 10).toLong().toDouble() / 10}%",
-                "$delivCount of ${orders.size} delivered",
-                s.admAnalyticsFulfillRate,
-                "✅", "#06b6d4", borderRight = false, borderBottom = false
-            )
-        }
-
-    }
-}
-
-// ── Yearly Revenue Breakdown ──────────────────────────────────────────────────
-
-@Composable
-private fun YearlyRevenueBreakdown(
-    allOrders: List<AdminOrder>,
-    monthlyAdSpend: Map<String, Double>
-) {
-    if (allOrders.isEmpty()) return
-    val s = getStrings()
-
-    val currentYear = Date().getFullYear()
-    val yearOrders  = allOrders.filter { o ->
-        val key = orderMonthKey(o.orderDate) ?: return@filter false
-        key.startsWith("$currentYear-")
-    }
-    if (yearOrders.isEmpty()) return
-
-    val revenue  = yearOrders.sumOf { it.profit }
-    if (revenue <= 0.0) return
-
-    val net    = yearOrders.sumOf { it.netProfit }
-    val ship   = yearOrders.sumOf { it.shippingCost }
-    val prod   = yearOrders.sumOf { it.productCost }
-    val tariff = yearOrders.sumOf { it.tariffCost }
-    val ads = (1..12).sumOf { m ->
-        val key = "$currentYear-${m.toString().padStart(2, '0')}"
-        monthlyAdSpend[key] ?: 0.0
-    }
-
-    data class RowWithIcon(val label: String, val icon: String, val value: Double, val color: String)
-
-    val rows = listOf(
-        RowWithIcon(s.admYearlyNetProfit, "💰", net,    "#10b981"),
-        RowWithIcon(s.admYearlyShipping,  "🚚", ship,   "#f97316"),
-        RowWithIcon(s.admYearlyAds,       "📢", ads,    "#8b5cf6"),
-        RowWithIcon(s.admYearlyProdCost,  "📦", prod,   "#3b82f6"),
-        RowWithIcon(s.admYearlyTariff,    "🏛️", tariff, "#ef4444"),
-    )
-
-    val total = rows.sumOf { kotlin.math.abs(it.value) }
-    fun pct(v: Double) = if (total == 0.0) 0.0 else (kotlin.math.abs(v) / total * 100.0)
-    fun fmtPct(v: Double): String {
-        val p = pct(v); val r = (p * 10).toLong()
-        return "${r / 10}.${r % 10}%"
-    }
-    fun fmtDollar(v: Double): String {
-        val neg = v < 0; val r = (kotlin.math.abs(v) * 100).toLong()
-        return "${if (neg) "-$" else "$"}${r / 100}.${(r % 100).toString().padStart(2, '0')}"
-    }
-
-    Div({
-        style {
-            property("background", SURFACE); property("border-radius", "12px")
-            property("border", "1px solid $BORDER")
-            property("box-shadow", "0 4px 20px rgba(0,0,0,0.3)")
-            property("overflow", "hidden")
-        }
-    }) {
-        // Header
-        Div({
-            style {
-                property("padding", "14px 20px"); property("border-bottom", "1px solid $BORDER")
-                property("display", "flex"); property("align-items", "center"); property("justify-content", "space-between")
-                property("background", "rgba(255,255,255,0.05)")
-            }
-        }) {
-            Div({ style { property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em"); property("text-transform", "uppercase"); property("color", SUB) } }) {
-                Text(s.admYearlyBreakdownTitle)
-            }
-            Div({ style { property("font-size", "12px"); property("color", SUB); property("background", "rgba(255,255,255,0.09)"); property("padding", "3px 10px"); property("border-radius", "999px") } }) {
-                Text("$currentYear · ${s.admYearlyBreakdownSub}")
-            }
-        }
-
-        // Rows
-        Div({ style { property("padding", "8px 0") } }) {
-            rows.forEach { row ->
-                val barWidth = "${pct(row.value).coerceAtLeast(0.0)}%"
-                Div({ style { property("padding", "12px 24px 14px") } }) {
-                    // Label line: icon + name on left, amount + % on right
-                    Div({ style { property("display", "flex"); property("align-items", "center"); property("margin-bottom", "8px") } }) {
-                        Span({ style { property("font-size", "16px"); property("margin-right", "10px"); property("line-height", "1") } }) { Text(row.icon) }
-                        Span({ style { property("font-size", "14px"); property("font-weight", "700"); property("color", TEXT); property("flex", "1") } }) { Text(row.label) }
-                        Span({ style { property("font-size", "14px"); property("color", SUB); property("margin-right", "16px"); property("font-variant-numeric", "tabular-nums") } }) { Text(fmtDollar(row.value)) }
-                        Span({ style { property("font-size", "16px"); property("font-weight", "800"); property("color", row.color); property("min-width", "58px"); property("text-align", "right"); property("font-variant-numeric", "tabular-nums") } }) { Text(fmtPct(row.value)) }
-                    }
-                    // Full-width progress bar
-                    Div({ style { property("width", "100%"); property("height", "6px"); property("border-radius", "999px"); property("background", "rgba(255,255,255,0.06)"); property("overflow", "hidden") } }) {
-                        Div({ style { property("height", "100%"); property("border-radius", "999px"); property("background", row.color); property("width", barWidth); property("transition", "width 0.7s cubic-bezier(0.4,0,0.2,1)") } }) {}
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ── Loss Tab ──────────────────────────────────────────────────────────────────
 
 @Composable
@@ -2973,7 +2409,7 @@ private fun LossTab(
                             Div({ style { property("font-size", "11px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.06em"); property("margin-bottom", "6px") } }) { Text(s.admLossSku) }
                             Input(InputType.Text) {
                                 value(lSku); onInput { lSku = it.value }
-                                attr("placeholder", "e.g. SKU-001")
+                                attr("placeholder", tr("admin_appinfo_sku_placeholder"))
                                 style {
                                     property("width", "100%"); property("padding", "8px 12px"); property("border-radius", "8px")
                                     property("border", "1px solid $BORDER"); property("background", "rgba(255,255,255,0.05)")
@@ -3146,165 +2582,7 @@ private fun LossTab(
     }
 }
 
-// ── Monthly Bar Chart ─────────────────────────────────────────────────────────
-
-@Composable
-private fun MonthlyBarChart(allOrders: List<AdminOrder>) {
-    if (allOrders.isEmpty()) return
-    val s = getStrings()
-
-    val shortMonths = listOf(s.monthShortJan, s.monthShortFeb, s.monthShortMar, s.monthShortApr, s.monthShortMay, s.monthShortJun, s.monthShortJul, s.monthShortAug, s.monthShortSep, s.monthShortOct, s.monthShortNov, s.monthShortDec)
-    val now = Date()
-    val currentMk = "${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}"
-
-    // Build last 12 months oldest → newest
-    val last12 = (11 downTo 0).map { i ->
-        val d = Date(now.getFullYear(), now.getMonth() - i, 1)
-        val mk = "${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}"
-        Triple(mk, shortMonths[d.getMonth()], allOrders.count { orderMonthKey(it.orderDate) == mk })
-    }
-
-    val maxCount   = last12.maxOf { it.third }.takeIf { it > 0 } ?: 1
-    val totalCount = last12.sumOf { it.third }
-    val barMaxPx   = 80
-
-    var hoveredIdx by remember { mutableStateOf<Int?>(null) }
-
-    Div({
-        style {
-            property("background", SURFACE); property("border-radius", "12px")
-            property("border", "1px solid $BORDER"); property("box-shadow", "0 4px 20px rgba(0,0,0,0.3)")
-            property("overflow", "hidden")
-        }
-    }) {
-        // Header
-        Div({
-            style {
-                property("padding", "14px 20px"); property("border-bottom", "1px solid $BORDER")
-                property("display", "flex"); property("align-items", "center"); property("justify-content", "space-between")
-                property("background", "rgba(255,255,255,0.05)")
-            }
-        }) {
-            Div({ style { property("font-size", "13px"); property("font-weight", "700"); property("letter-spacing", "0.04em"); property("text-transform", "uppercase"); property("color", SUB) } }) {
-                Text(s.admMonthlyTitle)
-            }
-            Div({ style { property("display", "flex"); property("align-items", "center"); property("gap", "10px") } }) {
-                if (hoveredIdx != null) {
-                    val (_, lbl, cnt) = last12[hoveredIdx!!]
-                    val pct = if (totalCount > 0) cnt * 100.0 / totalCount else 0.0
-                    Div({ style { property("font-size", "12px"); property("color", TEXT); property("font-weight", "600") } }) {
-                        Text("$lbl — $cnt ${s.admOrdersUnit} (${(pct * 10).toLong().toDouble() / 10}%)")
-                    }
-                }
-                Div({ style { property("font-size", "12px"); property("color", SUB); property("background", "rgba(255,255,255,0.09)"); property("padding", "3px 10px"); property("border-radius", "999px") } }) {
-                    Text(s.admMonthlyLast12)
-                }
-            }
-        }
-
-        // Bars
-        Div({ style { property("padding", "20px 24px 16px") } }) {
-            Div({
-                style {
-                    property("display", "flex"); property("align-items", "flex-end")
-                    property("gap", "6px"); property("height", "${barMaxPx + 36}px")
-                }
-            }) {
-                last12.forEachIndexed { i, (mk, lbl, cnt) ->
-                    val isCurrent = mk == currentMk
-                    val isHovered = hoveredIdx == i
-                    val barH = if (cnt > 0) (cnt.toDouble() / maxCount * barMaxPx).toInt().coerceAtLeast(4) else 2
-                    val barColor = when {
-                        isCurrent -> "#d1d5db"
-                        isHovered -> "rgba(99,102,241,0.6)"
-                        else      -> "rgba(99,102,241,0.28)"
-                    }
-
-                    Div({
-                        style {
-                            property("flex", "1"); property("display", "flex"); property("flex-direction", "column")
-                            property("align-items", "center"); property("gap", "4px"); property("cursor", "default")
-                        }
-                        onMouseEnter { hoveredIdx = i }
-                        onMouseLeave { hoveredIdx = null }
-                    }) {
-                        // Count label
-                        Div({
-                            style {
-                                property("font-size", "10px"); property("font-weight", "700")
-                                property("color", if (isCurrent || isHovered) TEXT else SUB)
-                                property("opacity", if (cnt == 0) "0.3" else "1")
-                                property("min-height", "14px"); property("line-height", "14px")
-                            }
-                        }) { if (cnt > 0) Text("$cnt") }
-
-                        // Bar
-                        Div({
-                            style {
-                                property("width", "100%"); property("border-radius", "3px 3px 0 0")
-                                property("height", "${barH}px")
-                                property("background", barColor)
-                                property("transition", "background 0.15s")
-                                property("transform-origin", "bottom center")
-                                property("animation", "adminBarGrowV 0.45s cubic-bezier(0.4,0,0.2,1) ${i * 35}ms both")
-                            }
-                        }) {}
-
-                        // Month label
-                        Div({
-                            style {
-                                property("font-size", "10px"); property("text-align", "center")
-                                property("color", if (isCurrent) TEXT else SUB)
-                                property("font-weight", if (isCurrent) "700" else "400")
-                            }
-                        }) { Text(lbl) }
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ── Composable helpers ────────────────────────────────────────────────────────
-
-@Composable
-private fun DashCard(
-    title: String, value: String, icon: String, accent: String,
-    valueSize: String = "28px", animDelay: String = "0s"
-) {
-    Div({
-        style {
-            property("background", SURFACE); property("border-radius", "12px")
-            property("border", "1px solid $BORDER"); property("padding", "20px 20px 18px")
-            property("display", "flex"); property("flex-direction", "column"); property("gap", "10px")
-            property("box-shadow", "0 1px 4px rgba(0,0,0,0.05)")
-            property("position", "relative"); property("overflow", "hidden")
-            property("animation", "adminCardIn 0.45s ease $animDelay both")
-        }
-    }) {
-        Div({ style { property("display", "flex"); property("align-items", "flex-start"); property("justify-content", "space-between") } }) {
-            Div({ style { property("font-size", "12px"); property("font-weight", "700"); property("color", SUB); property("text-transform", "uppercase"); property("letter-spacing", "0.06em") } }) {
-                Text(title)
-            }
-            Div({
-                style {
-                    property("background", "${accent}18"); property("border-radius", "8px")
-                    property("width", "34px"); property("height", "34px"); property("display", "flex")
-                    property("align-items", "center"); property("justify-content", "center"); property("font-size", "17px")
-                }
-            }) { Text(icon) }
-        }
-        Div({ style { property("font-size", valueSize); property("font-weight", "800"); property("letter-spacing", "-0.03em"); property("line-height", "1.2"); property("color", TEXT) } }) {
-            Text(value)
-        }
-        Div({
-            style {
-                property("position", "absolute"); property("bottom", "0"); property("left", "0"); property("right", "0")
-                property("height", "3px"); property("background", accent); property("opacity", "0.6")
-            }
-        }) {}
-    }
-}
 
 @Composable
 private fun FormSectionLabel(label: String) {
