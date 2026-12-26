@@ -38,6 +38,8 @@ only integration. Work is phased; see "Port status" below.
 - A `jvmMain` change ships on push. **A `jsMain` change ships only after re-exporting and
   committing `site/.kobweb/site/`** — use the `deploy-frontend` skill
   (`.claude/skills/deploy-frontend/SKILL.md`). Never the bare `kobweb export` CLI (ADR-0004).
+- Cutover steps (env vars, Firebase authorized domains, DNS) are in [SETUP-RAILWAY.md](SETUP-RAILWAY.md);
+  `scripts/verify-deploy.sh <base-url>` checks a deployment (`/api/ping` also reports `configured`).
 - `docs/` and `site/docs/` are the old GitHub Pages (STATIC) mirror. They stay until the
   `sellerscopeai.app` DNS points to Railway, then get deleted. Don't update them.
 - Railway env vars (set in the Railway dashboard, never committed), read only in `api/ServerEnv.kt`:
